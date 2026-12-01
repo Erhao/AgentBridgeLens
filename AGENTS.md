@@ -6,6 +6,7 @@
 - 除非用户专门要求本地构建插件安装包，否则不要在本地运行 `pnpm zip`、插件打包脚本或正式发布构建，也不要把本地 ZIP 作为交付物。类型检查和单元测试可正常执行；浏览器验证需要扩展产物时，优先使用对应提交的 Gitea Actions 构建制品。
 - 提交前同步远端，保留主分支已有功能；推送后跟踪 Gitea Actions，确认 Gitea 制品、GitHub Release、版本和附件均已生成，再向用户提供 GitHub 下载链接。
 - 扩展和 Bridge 分别发版。改动涉及 AI 工具入口时，同时检查是否需要更新 Bridge；不要以扩展发布成功代替 Bridge 或 npm 发布成功。
+- **Tauri 纯 Rust 桌面端（`apps/desktop/`）**：每次修改 `apps/desktop/**` 或 `.github/workflows/tauri-desktop-release.yml` 后，必须提交并推送到 `origin/main`，由 GitHub Actions 自动完成 Windows / macOS / Ubuntu 三端构建、测试、生成 `SHA256SUMS` 并同步到 GitHub Releases（`main` 推送自动生成 `tauri-build-<版本>-dev.<短哈希>` 预发布，正式版通过 `tauri-vX.Y.Z` 标签发布，均设置 `--latest=false` 保护扩展更新器）。推送后须跟踪 GitHub Actions 确认三端产物与 Release 均已就绪，再向用户提供下载链接。详见 [Tauri 桌面端文档](docs/TAURI-DESKTOP.md)。
 - 具体流程见 [扩展发布文档](docs/RELEASING.md) 与 [Bridge 发布文档](docs/BRIDGE-RELEASE.md)。
 
 ## 跨平台代码边界

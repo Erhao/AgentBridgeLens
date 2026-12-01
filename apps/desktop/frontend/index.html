@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgentBridgeLens</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="app-header">
+      <div class="brand">
+        <span class="mark" aria-hidden="true"></span>
+        <div>
+          <h1>AgentBridgeLens</h1>
+          <div class="app-meta"><span id="version">Desktop</span><span id="bridge-state" class="status" role="status">Connecting…</span></div>
+        </div>
+      </div>
+      <div id="bridge-actions" class="actions">
+        <button type="button" class="primary" data-command="start_bridge" disabled>Start</button>
+        <button type="button" data-command="stop_bridge" disabled>Stop</button>
+        <button type="button" data-command="restart_bridge" disabled>Restart</button>
+      </div>
+    </header>
+
+    <p id="preview" class="notice" hidden>Browser preview. Open AgentBridgeLens Desktop to manage the Bridge.</p>
+    <p id="bridge-error" class="notice error" role="alert" hidden></p>
+
+    <div class="endpoints" aria-label="Bridge endpoints">
+      <button type="button" id="copy-ws" class="endpoint" aria-label="Copy WebSocket endpoint" disabled>
+        <span class="endpoint-label">Browser WebSocket</span>
+        <code id="ws-url">—</code>
+        <span class="copy-label" aria-hidden="true">Copy</span>
+      </button>
+      <button type="button" id="copy-http" class="endpoint" aria-label="Copy MCP HTTP endpoint" disabled>
+        <span class="endpoint-label">MCP Streamable HTTP</span>
+        <code id="http-url">—</code>
+        <span class="copy-label" aria-hidden="true">Copy</span>
+      </button>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="Control panel">
+      <button type="button" role="tab" id="tab-browsers" aria-controls="browsers" aria-selected="true">Browsers</button>
+      <button type="button" role="tab" id="tab-clients" aria-controls="clients" aria-selected="false" tabindex="-1">MCP Clients</button>
+      <button type="button" role="tab" id="tab-settings" aria-controls="settings" aria-selected="false" tabindex="-1">Settings</button>
+      <button type="button" role="tab" id="tab-activity" aria-controls="activity" aria-selected="false" tabindex="-1">Activity Log</button>
+    </div>
+
+    <section id="browsers" role="tabpanel" aria-labelledby="tab-browsers" tabindex="0">
+      <div class="section-header">
+        <h2>Browsers</h2>
+        <span id="browser-count" class="muted"></span>
+      </div>
+      <ul id="browser-list" class="row-list"></ul>
+      <div id="browser-empty" class="empty">
+        <strong>No browsers connected</strong>
+        <p>Install the AgentBridgeLens Chrome extension and enter the Browser WebSocket address in its connection settings. If you set a token here, enter the same token in Chrome.</p>
+      </div>
+    </section>
+
+    <section id="clients" role="tabpanel" aria-labelledby="tab-clients" tabindex="0" hidden>
+      <div class="section-header">
+        <h2>MCP client setup</h2>
+        <label class="inline-field">Target browser <select id="target-browser"><option value="">All browsers</option></select></label>
+      </div>
+      <p id="binding-note" class="notice" hidden></p>
+      <div id="snippet-tabs" class="tabs client-tabs" role="tablist" aria-label="MCP client">
+        <button type="button" role="tab" id="client-cursor" data-client="cursor" aria-controls="snippet-panel" aria-selected="true">Cursor</button>
+        <button type="button" role="tab" id="client-claude" data-client="claudeCode" aria-controls="snippet-panel" aria-selected="false" tabindex="-1">Claude Code</button>
+        <button type="button" role="tab" id="client-windsurf" data-client="windsurf" aria-controls="snippet-panel" aria-selected="false" tabindex="-1">Windsurf</button>
+        <button type="button" role="tab" id="client-generic" data-client="genericHttp" aria-controls="snippet-panel" aria-selected="false" tabindex="-1">Generic HTTP</button>
+      </div>
+      <div id="snippet-panel" class="snippet-panel" role="tabpanel" aria-labelledby="client-cursor">
+        <div class="snippet-header">
+          <span id="client-location" class="muted">.cursor/mcp.json</span>
+          <button type="button" id="copy-snippet" disabled>Copy JSON</button>
+        </div>
+        <pre tabindex="0"><code id="snippet"></code></pre>
+      </div>
+    </section>
+
+    <section id="settings" role="tabpanel" aria-labelledby="tab-settings" tabindex="0" hidden>
+      <div class="section-header"><h2>Bridge settings</h2></div>
+      <form id="settings-form">
+        <fieldset id="settings-fields" disabled>
+          <div class="settings-row">
+            <h3>WebSocket listener</h3>
+            <div class="host-port">
+              <label>WS host<input name="ws_host" required autocapitalize="off" spellcheck="false"></label>
+              <label>WS port<input name="ws_port" type="number" min="1" max="65535" required></label>
+            </div>
+          </div>
+          <div class="settings-row">
+            <h3>MCP HTTP listener</h3>
+            <div class="host-port">
+              <label>HTTP host<input name="http_host" required autocapitalize="off" spellcheck="false"></label>
+              <label>HTTP port<input name="http_port" type="number" min="1" max="65535" required></label>
+            </div>
+          </div>
+          <div class="settings-row">
+            <h3>Authentication</h3>
+            <div class="field-stack">
+              <label for="token">Auth token <span class="muted">(required for HTTP outside loopback)</span></label>
+              <div class="token-row">
+                <input id="token" name="token" type="password" autocomplete="off" spellcheck="false">
+                <button type="button" id="toggle-token" aria-controls="token">Show</button>
+                <button type="button" id="generate-token">Generate token</button>
+              </div>
+            </div>
+          </div>
+          <div class="settings-row">
+            <h3>Browser access</h3>
+            <div class="field-stack">
+              <label>Allowed CORS origins <span class="muted">(comma-separated)</span>
+                <input name="allowed_origins" placeholder="https://app.example" spellcheck="false" autocapitalize="off">
+              </label>
+              <label>Default bound browser ID<input name="bound_browser_id" maxlength="200" spellcheck="false" autocapitalize="off"></label>
+            </div>
+          </div>
+          <div class="settings-row">
+            <h3>Startup</h3>
+            <label class="checkbox"><input name="auto_start_bridge" type="checkbox"> Auto-start Bridge when AgentBridgeLens opens</label>
+          </div>
+          <div class="form-footer">
+            <p id="settings-message" role="status"></p>
+            <button type="submit" class="primary">Save &amp; Apply</button>
+          </div>
+        </fieldset>
+      </form>
+    </section>
+
+    <section id="activity" role="tabpanel" aria-labelledby="tab-activity" tabindex="0" hidden>
+      <div class="section-header">
+        <h2>Tool activity</h2>
+        <button type="button" id="clear-activities" disabled>Clear</button>
+      </div>
+      <div class="filter-bar">
+        <label class="inline-field">Search <input id="activity-search" type="search" placeholder="Tool, browser ID, or message"></label>
+        <label class="inline-field">Result <select id="activity-result"><option value="">All</option><option value="ok">OK</option><option value="error">Error</option></select></label>
+      </div>
+      <div id="activity-table" class="table-scroll" tabindex="0" hidden>
+        <table>
+          <thead><tr><th scope="col">Time</th><th scope="col">Tool</th><th scope="col">Browser ID</th><th scope="col" class="number">Duration</th><th scope="col">Result</th><th scope="col">Message</th></tr></thead>
+          <tbody id="activity-rows"></tbody>
+        </table>
+      </div>
+      <p id="activity-empty" class="empty">No tool calls yet.</p>
+    </section>
+  </main>
+  <div id="toast" role="status" class="toast" hidden></div>
+</body>
+</html>

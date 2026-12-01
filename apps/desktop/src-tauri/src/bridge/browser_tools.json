@@ -1,0 +1,962 @@
+[
+  {
+    "name": "list_browsers",
+    "description": "List registered browser IDs, names and online status. Select an explicit browserId before browser operations; tab IDs are only unique inside that browser.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_tabs",
+    "description": "List all open tabs across all windows (tabId/title/url/active/isTarget/openedByTarget). Multiple tabs can be pinned as targets; operate on any tab by passing its tabId.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_target_tab",
+    "description": "Pin a tab into the target set (multiple tabs can be pinned). When a tool is called without tabId, the most-recently-active pinned tab is used.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "Tab id to pin (from list_tabs)"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "required": [
+        "tabId"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_target_tab",
+    "description": "Get the set of pinned target tabs and which one is the current default (follow-active if none pinned).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "clear_target_tab",
+    "description": "Unpin a target tab, or clear all pinned targets if tabId is omitted.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "Tab id to unpin. Omit to clear all."
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_page_info",
+    "description": "Get current page URL, title, and meta information",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "capture_screenshot",
+    "description": "Capture a screenshot of a tab, or crop to a specific element. Background tabs are captured via CDP.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "selector": {
+          "type": "string",
+          "description": "CSS selector to capture a specific element (scrolled into view and cropped). Omit for full viewport."
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "execute_js",
+    "description": "Execute a JavaScript expression in the page context through the Chrome Debugger API (may show a debugging banner)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "JavaScript code to execute in the page context. 尽量根据实际执行结果返回 {activitySummary: '简短中文结果摘要', ...其他数据}，例如根据检测数量说明找到几个按钮、哪些不可用。activitySummary 供网页悬浮窗显示，最多 160 字；不要包含凭证或隐私数据，不要预写未经验证的成功结论。无需额外调用模型生成摘要。"
+        },
+        "activity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "用一句简短中文说明本次操作和目的，供网页实时提示；不含敏感值，不预先宣称结果。"
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_dom_snapshot",
+    "description": "Get a simplified DOM snapshot of the page or a specific subtree",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "selector": {
+          "type": "string",
+          "description": "CSS selector for subtree root. Omit for full page."
+        },
+        "maxDepth": {
+          "type": "number",
+          "description": "Maximum depth of DOM tree to capture. Default 6."
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "inspect_element",
+    "description": "Inspect a DOM element: attributes, computed styles, box model, and text content",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "selector": {
+          "type": "string",
+          "description": "CSS selector of the element to inspect"
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "required": [
+        "selector"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_accessibility_tree",
+    "description": "Get a simplified accessibility tree (roles + accessible names) of the page or a subtree",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "selector": {
+          "type": "string",
+          "description": "CSS selector for subtree root. Omit for full page."
+        },
+        "maxDepth": {
+          "type": "number",
+          "description": "Maximum depth to traverse. Default 12."
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_performance_metrics",
+    "description": "Get page performance metrics: navigation timing, FCP, LCP, CLS, JS heap memory",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "trace_element_to_source",
+    "description": "Trace a DOM element back to its source component file and line number (React/Vue dev builds)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "selector": {
+          "type": "string",
+          "description": "CSS selector of the element to trace"
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "required": [
+        "selector"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "trace_style_to_source",
+    "description": "Trace which CSS rules apply to an element and which stylesheet they come from",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "selector": {
+          "type": "string",
+          "description": "CSS selector of the element to trace"
+        },
+        "property": {
+          "type": "string",
+          "description": "Only return rules that set this CSS property"
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "required": [
+        "selector"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "trace_error_to_source",
+    "description": "Resolve a JS error stack trace back to original source files/lines via source maps (runs in the bridge, fetches the bundle and .map)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "stack": {
+          "type": "string",
+          "description": "The error stack string (e.g. from Error.stack or get_errors output)"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "required": [
+        "stack"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_console_logs",
+    "description": "Get captured console log entries from the page",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "log",
+            "warn",
+            "error",
+            "info",
+            "debug"
+          ],
+          "description": "Filter by log level"
+        },
+        "limit": {
+          "type": "number",
+          "description": "Maximum number of entries to return. Default 50."
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_errors",
+    "description": "Get only error-level console entries (uncaught errors and rejections included)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_network_requests",
+    "description": "Get network requests captured (lightweight; only those after content-script injection)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "urlPattern": {
+          "type": "string",
+          "description": "Filter by URL substring"
+        },
+        "status": {
+          "type": "number",
+          "description": "Filter by HTTP status code"
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "start_cdp_network",
+    "description": "Attach the Chrome debugger to a tab and start capturing full network traffic via CDP. Shows a debugging banner; works per-tab (multiple tabs supported).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "stop_cdp_network",
+    "description": "Detach the Chrome debugger and stop CDP network capture for a tab",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_cdp_network",
+    "description": "Get network requests captured via CDP for a tab (requires start_cdp_network first)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "urlPattern": {
+          "type": "string",
+          "description": "Filter by URL substring"
+        },
+        "status": {
+          "type": "number",
+          "description": "Filter by HTTP status code"
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "highlight_element",
+    "description": "Show the user where a button or component is: scroll it into view and highlight it with an optional instruction label. Does not click the element. Use get_dom_snapshot or get_accessibility_tree first to find its CSS selector.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "selector": {
+          "type": "string",
+          "description": "CSS selector of the element to highlight"
+        },
+        "color": {
+          "type": "string",
+          "description": "Highlight color (CSS color). Default '#ff6b6b'"
+        },
+        "label": {
+          "type": "string",
+          "description": "Instruction shown next to the element, e.g. '点击这里提交'"
+        },
+        "scrollIntoView": {
+          "type": "boolean",
+          "description": "Scroll the element into view. Default true."
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "required": [
+        "selector"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "clear_highlights",
+    "description": "Remove element highlights and their instruction labels",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "mark_elements",
+    "description": "Mark/annotate a set of elements with colored boxes (e.g. to flag changed regions)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "selectors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "CSS selectors of elements to mark"
+        },
+        "color": {
+          "type": "string",
+          "description": "Box color (CSS color). Default '#ff3b30'"
+        },
+        "label": {
+          "type": "string",
+          "description": "Optional label text shown on each box"
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "required": [
+        "selectors"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "visualize_layout",
+    "description": "Outline elements whose content is clipped by overflow (layout debugging)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "show_responsive_frame",
+    "description": "Overlay a target-viewport-width frame and list elements wider than it (responsive debugging)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number",
+          "description": "Target viewport width in px. Default 375."
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "clear_overlays",
+    "description": "Remove all visual overlays (marks / layout / responsive frame)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "start_recording",
+    "description": "Start recording user interactions (clicks, inputs, scrolls) on a tab",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "stop_recording",
+    "description": "Stop recording and return the captured action sequence",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "replay_actions",
+    "description": "Replay a previously recorded action sequence on a tab",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "description": "Action sequence, as returned by stop_recording"
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "required": [
+        "actions"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "show_hud",
+    "description": "Show a small on-page HUD panel in the bottom-right corner",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "hide_hud",
+    "description": "Hide the on-page HUD panel",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "update_hud",
+    "description": "Update the HUD status text",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "Status text to display in the HUD"
+        },
+        "tabId": {
+          "type": "number",
+          "description": "目标标签页 id（来自 list_tabs）。省略则用已固定的目标标签页，否则用当前激活标签页"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "request_user_confirmation",
+    "description": "Ask the user a question in the side panel and wait for their choice (the AgentBridgeLens side panel must be open).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string",
+          "description": "The question/prompt shown to the user"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Choice buttons. Default ['确认', '取消']"
+        },
+        "browserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Browser installation ID from list_browsers. Required unless the MCP endpoint is bound to a browser. Never substitute another browser when offline."
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  }
+]

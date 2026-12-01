@@ -19,25 +19,27 @@ cargo tauri dev
 
 ## 发布三平台安装包
 
-### 1. 每次修改自动构建并同步到 GitHub Releases（默认）
+[构建工作流](../.gitea/workflows/tauri-desktop.yml) 在 Gitea Actions 运行。将 `apps/desktop/**`、该工作流或 Tauri 发布脚本与测试的改动推送到 Gitea 的 `main`，即可触发预发布。也可以在 Gitea Actions 中选择 `main` 或匹配版本的 `tauri-vX.Y.Z` 标签手动运行。
 
-只要涉及 `apps/desktop/**` 或 `.github/workflows/tauri-desktop-release.yml` 的提交推送到 `main`，GitHub Actions 的 **Tauri Desktop build and release** 会自动执行：
+1. 校验 `Cargo.toml` 和 `tauri.conf.json` 的版本，并运行发布脚本测试。
+2. 三端运行 `cargo test --locked` 并生成安装包。Ubuntu 使用 `ubuntu-latest`，macOS 使用 `macos-arm64`。Windows 由 M5-PLUS 的 `docker-builder` 启动 `typenomor-windows` VM 和 `M5GlobalWindowsRunner` 计划任务，再交给 `m5-windows-x64` 构建。
+3. Windows 构建结束后，清理任务释放 VM。其他 Tauri 构建仍需使用时，VM 继续运行，单次运行的计划任务会在空闲后重新启动。若 TypeNoMor 任务还在排队或运行，现有队列服务会在空闲后关机。已有的人工开机保留状态会继续生效。
+4. 发布脚本将 5 类安装包、`BUILD-MANIFEST.json` 和 `SHA256SUMS` 写入 Gitea Generic 制品库 `agentbridgelens-tauri`，逐个回下载校验 SHA-256，再向 GitHub Releases 交付同一批文件。GitHub 草稿的所有附件通过回下载校验后才会公开。
 
-1. 校验 `apps/desktop/src-tauri/Cargo.toml` 与 `tauri.conf.json` 版本一致。
-2. 在 Windows（`windows-latest`）、macOS（`macos-latest`）、Ubuntu（`ubuntu-latest`）三端并行运行 `cargo test --locked` 并打包安装包。
-3. 汇总三端安装包并生成 `SHA256SUMS`，自动创建预发布 GitHub Release：`tauri-build-<版本>-dev.<12位短提交哈希>`（带 `--prerelease --latest=false`）。
+### 发布版本
 
-协作流程要求：**每次修改 Tauri 桌面端后，必须提交并推送到 `origin/main`，跟踪 GitHub Actions 确认三端构建、GitHub Release 与全部安装包（含 `SHA256SUMS`）均已生成，再向用户提供下载链接。**
+| Gitea 触发来源 | Gitea 制品版本 | GitHub Release |
+| --- | --- | --- |
+| `main` | `<版本>-dev.<12 位提交哈希>` | `tauri-build-<版本>-dev.<12 位提交哈希>`（预发布） |
+| `tauri-vX.Y.Z` 标签 | `X.Y.Z` | `tauri-vX.Y.Z`（正式版） |
 
-### 2. 正式版本发布
-
-同步更新 `apps/desktop/src-tauri/Cargo.toml` 和 `tauri.conf.json` 的版本，并提交对应的 `Cargo.lock`。以 `0.6.0` 为例，在待发布提交上创建并推送标签：
+正式发布前，同步更新 `apps/desktop/src-tauri/Cargo.toml` 和 `tauri.conf.json` 的版本，并提交对应的 `Cargo.lock`。在待发布的提交上创建标签并推送到 Gitea。
 
 ```bash
 git tag tauri-v0.6.0
-git push origin tauri-v0.6.0
+git push gitea tauri-v0.6.0
 ```
 
-也可以在 GitHub Actions 手动运行 **Tauri Desktop build and release**，开启 `publish_release` 并选填同版本的 `release_tag`（留空时自动使用 `tauri-vX.Y.Z`）。PR 改动仅运行三端测试与构建验证，不创建 Release。
+GitHub Release 提供 Windows MSI 和 NSIS（`.exe`）、macOS DMG、Ubuntu DEB 和 AppImage，以及构建清单与校验文件。所有 Tauri Release 都使用 `--latest=false`，Chrome 扩展更新器可以继续使用原有的 Latest Release。
 
-三个系统构建成功后，GitHub Release 会提供 Windows MSI 和 NSIS（`.exe`）、macOS DMG、Ubuntu DEB 和 AppImage，以及 `SHA256SUMS`。Tauri 发布使用独立的版本标签，创建或更新时均设置 `--latest=false`，保护 Chrome 扩展更新所用的 Latest Release。
+推送后在 Gitea Actions 确认三端构建、制品入库、GitHub Release 附件与 Windows 清理状态。若强制取消导致 Gitea 跳过清理任务，先确认没有 Tauri Windows 构建在排队或运行，再在 M5-PLUS 上检查 `ci/tauri-runs`，清除已取消运行的标记。确认 VM 没有被人工保留后，通过 `windows-vm stop` 关机，该命令会保护仍在排队或运行的 TypeNoMor 任务。

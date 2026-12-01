@@ -1,0 +1,321 @@
+name: Tauri Desktop build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['tauri-v*']
+    paths:
+      - 'apps/desktop/**'
+      - '.gitea/workflows/tauri-desktop.yml'
+      - 'scripts/release/tauri-desktop.mjs'
+      - 'scripts/release/tauri-desktop.test.mjs'
+  workflow_dispatch:
+
+env:
+  HTTPS_PROXY: http://10.0.0.246:7897
+  HTTP_PROXY: http://10.0.0.246:7897
+  NO_PROXY: localhost,127.0.0.1,10.0.0.246,172.30.96.1
+  TAURI_CLI_RELEASE: https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.0
+  WINDOWS_VM_DIR: /home/xinyu/.local/share/typenomor-windows
+
+concurrency:
+  group: tauri-desktop-${{ gitea.ref }}
+  cancel-in-progress: ${{ gitea.ref == 'refs/heads/main' }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: https://gitea.com/actions/checkout@v4
+      - uses: https://gitea.com/actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check the desktop version and test the publisher
+        env:
+          GITEA_REF: ${{ gitea.ref }}
+          GITEA_SHA: ${{ gitea.sha }}
+        run: |
+          node scripts/release/tauri-desktop.mjs --check-version
+          node --test scripts/release/tauri-desktop.test.mjs
+
+  boot-windows:
+    runs-on: docker-builder
+    needs: version
+    timeout-minutes: 15
+    steps:
+      - name: Start the M5-PLUS Windows VM and runner
+        shell: bash
+        env:
+          TAURI_RUN_ID: ${{ gitea.run_id }}
+        run: |
+          [[ "$(id -un)" == xinyu && "$TAURI_RUN_ID" =~ ^[0-9]+$ ]]
+          ci="$WINDOWS_VM_DIR/ci"
+          mkdir -p "$ci/tauri-runs"
+          exec 9>"$ci/tauri.lock"
+          flock -x 9
+          (
+            flock -x 8
+            # Keep the queue watcher from powering off the shared VM while Tauri needs it.
+            touch "$ci/tauri-runs/$TAURI_RUN_ID"
+            if [[ ! -e "$ci/manual" ]]; then
+              touch "$ci/tauri-created-manual" "$ci/manual"
+            fi
+            docker --context default compose -f "$WINDOWS_VM_DIR/compose.yaml" up -d --pull never windows
+          ) 8>"$ci/control.lock"
+
+          timeout 240 bash -c '
+            until printf "%s\n" "Write-Output ready" |
+              timeout 10 "$WINDOWS_VM_DIR/powershell-vm" 2>/dev/null |
+              tr -d "\r" | grep -Fxq ready; do
+              sleep 5
+            done
+          ' || { echo "Windows SSH did not become ready within 240 seconds." >&2; exit 1; }
+
+          timeout 45 "$WINDOWS_VM_DIR/powershell-vm" <<'PS'
+          $ErrorActionPreference = 'Stop'
+          $taskName = 'M5GlobalWindowsRunner'
+          if ((Get-ScheduledTask -TaskName $taskName).State -eq 'Ready') {
+            Start-ScheduledTask -TaskName $taskName
+          }
+          $deadline = (Get-Date).AddSeconds(30)
+          do {
+            if ((Get-ScheduledTask -TaskName $taskName).State -eq 'Running') { exit 0 }
+            Start-Sleep -Seconds 1
+          } while ((Get-Date) -lt $deadline)
+          throw "$taskName did not reach Running within 30 seconds."
+          PS
+
+  build-ubuntu:
+    runs-on: ubuntu-latest
+    needs: version
+    timeout-minutes: 60
+    steps:
+      - uses: https://gitea.com/actions/checkout@v4
+      - name: Install Ubuntu build dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          indicator=libappindicator3-dev
+          if ! apt-cache show "$indicator" >/dev/null 2>&1; then
+            indicator=libayatana-appindicator3-dev
+          fi
+          sudo apt-get install -y libwebkit2gtk-4.1-dev "$indicator" librsvg2-dev \
+            patchelf libxdo-dev libssl-dev libdbus-1-dev build-essential curl file
+      - name: Test and build Ubuntu installers
+        shell: bash
+        working-directory: apps/desktop/src-tauri
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          CARGO_TARGET_DIR: target
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cargo >/dev/null || ! command -v rustc >/dev/null; then
+            curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          fi
+          if ! cargo tauri --version 2>/dev/null | grep -q '^tauri-cli 2\.'; then
+            mkdir -p "$HOME/.cargo/bin"
+            curl -fsSL "$TAURI_CLI_RELEASE/cargo-tauri-x86_64-unknown-linux-gnu.tgz" |
+              tar -xz -C "$HOME/.cargo/bin"
+          fi
+          cargo tauri --version | grep '^tauri-cli 2\.'
+          cargo test --locked
+          rm -rf target/release/bundle/{deb,appimage}
+          cargo tauri build --ci --bundles deb,appimage -- --locked
+          shopt -s nullglob
+          debs=(target/release/bundle/deb/*.deb)
+          appimages=(target/release/bundle/appimage/*.AppImage)
+          (( ${#debs[@]} && ${#appimages[@]} )) || { echo "Missing DEB or AppImage" >&2; exit 1; }
+          mkdir -p "$GITHUB_WORKSPACE/tauri-out"
+          cp -- "${debs[@]}" "${appimages[@]}" "$GITHUB_WORKSPACE/tauri-out/"
+      - uses: https://gitea.com/actions/upload-artifact@v3
+        with:
+          name: tauri-linux-${{ gitea.sha }}
+          path: tauri-out/*
+          if-no-files-found: error
+
+  build-macos:
+    runs-on: macos-arm64
+    needs: version
+    timeout-minutes: 60
+    steps:
+      - uses: https://gitea.com/actions/checkout@v4
+      - name: Test and build macOS installer
+        shell: bash
+        working-directory: apps/desktop/src-tauri
+        env:
+          CARGO_TARGET_DIR: target
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cargo >/dev/null || ! command -v rustc >/dev/null; then
+            curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          fi
+          if ! cargo tauri --version 2>/dev/null | grep -q '^tauri-cli 2\.'; then
+            mkdir -p "$HOME/.cargo/bin"
+            archive="$(mktemp -d)"
+            trap 'rm -rf "$archive"' EXIT
+            curl -fsSL "$TAURI_CLI_RELEASE/cargo-tauri-aarch64-apple-darwin.zip" -o "$archive/cli.zip"
+            unzip -oq "$archive/cli.zip" -d "$HOME/.cargo/bin"
+          fi
+          cargo tauri --version | grep '^tauri-cli 2\.'
+          cargo test --locked
+          rm -rf target/release/bundle/{dmg,macos}
+          cargo tauri build --ci --bundles dmg,app -- --locked
+          test -d target/release/bundle/macos/AgentBridgeLens.app
+          shopt -s nullglob
+          dmgs=(target/release/bundle/dmg/*.dmg)
+          (( ${#dmgs[@]} )) || { echo "Missing DMG" >&2; exit 1; }
+          mkdir -p "$GITHUB_WORKSPACE/tauri-out"
+          cp -- "${dmgs[@]}" "$GITHUB_WORKSPACE/tauri-out/"
+      - uses: https://gitea.com/actions/upload-artifact@v3
+        with:
+          name: tauri-macos-${{ gitea.sha }}
+          path: tauri-out/*
+          if-no-files-found: error
+
+  build-windows:
+    runs-on: m5-windows-x64
+    needs: [version, boot-windows]
+    timeout-minutes: 60
+    env:
+      HTTPS_PROXY: http://172.30.96.254:7897
+      HTTP_PROXY: http://172.30.96.254:7897
+      NO_PROXY: 127.0.0.1,localhost,10.0.0.246,172.30.96.1
+      CARGO_TARGET_DIR: C:/Build/ci-cache/tauri-target
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: https://gitea.com/actions/checkout@v4
+      - name: Test and build Windows installers
+        working-directory: apps/desktop/src-tauri
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cargoBin = 'C:\Users\builder\.cargo\bin'
+          $env:Path = "$cargoBin;$env:Path"
+          Get-Command cargo.exe, rustc.exe | Out-Null
+          if (-not (Get-Command cargo-tauri.exe -ErrorAction SilentlyContinue) -or
+              (cargo tauri --version) -notmatch '^tauri-cli 2\.') {
+            $archive = Join-Path $env:RUNNER_TEMP 'cargo-tauri.zip'
+            $asset = "$env:TAURI_CLI_RELEASE/cargo-tauri-x86_64-pc-windows-msvc.zip"
+            Invoke-WebRequest -UseBasicParsing -Uri $asset -Proxy $env:HTTPS_PROXY -OutFile $archive
+            Expand-Archive -Path $archive -DestinationPath $cargoBin -Force
+            Remove-Item -LiteralPath $archive
+          }
+          if ((cargo tauri --version) -notmatch '^tauri-cli 2\.' -or $LASTEXITCODE -ne 0) {
+            throw 'Expected cargo-tauri v2.'
+          }
+          cargo test --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $bundle = Join-Path $env:CARGO_TARGET_DIR 'release/bundle'
+          foreach ($type in 'msi', 'nsis') {
+            $old = Join-Path $bundle $type
+            if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+          }
+          cargo tauri build --ci --bundles msi,nsis -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $msi = @(Get-ChildItem -Path "$bundle/msi/*.msi" -File)
+          $exe = @(Get-ChildItem -Path "$bundle/nsis/*.exe" -File)
+          if (!$msi.Count -or !$exe.Count) { throw 'Missing MSI or NSIS installer.' }
+          $stage = Join-Path $env:GITHUB_WORKSPACE 'tauri-out'
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item -LiteralPath (($msi + $exe).FullName) -Destination $stage
+      - uses: https://gitea.com/actions/upload-artifact@v3
+        with:
+          name: tauri-windows-${{ gitea.sha }}
+          path: tauri-out/*
+          if-no-files-found: error
+
+  shutdown-windows:
+    runs-on: docker-builder
+    if: ${{ always() }}
+    needs: [boot-windows, build-windows]
+    timeout-minutes: 10
+    steps:
+      - name: Release the Windows VM
+        shell: bash
+        env:
+          TAURI_RUN_ID: ${{ gitea.run_id }}
+        run: |
+          [[ "$(id -un)" == xinyu && "$TAURI_RUN_ID" =~ ^[0-9]+$ ]]
+          ci="$WINDOWS_VM_DIR/ci"
+          [[ -d "$ci/tauri-runs" ]] || exit 0
+          exec 9>"$ci/tauri.lock"
+          flock -x 9
+          [[ -e "$ci/tauri-runs/$TAURI_RUN_ID" ]] || exit 0
+          rm -- "$ci/tauri-runs/$TAURI_RUN_ID"
+          if compgen -G "$ci/tauri-runs/*" >/dev/null; then
+            echo "Another Tauri run still needs the Windows VM. Re-arm the one-job runner when idle."
+            timeout 45 "$WINDOWS_VM_DIR/powershell-vm" <<'PS'
+          $ErrorActionPreference = 'Stop'
+          $taskName = 'M5GlobalWindowsRunner'
+          $deadline = (Get-Date).AddSeconds(30)
+          do {
+            if ((Get-ScheduledTask -TaskName $taskName).State -eq 'Ready') {
+              Start-ScheduledTask -TaskName $taskName
+              exit 0
+            }
+            Start-Sleep -Seconds 1
+          } while ((Get-Date) -lt $deadline)
+          Write-Output "$taskName is still running."
+          PS
+            exit 0
+          fi
+
+          timeout 20 "$WINDOWS_VM_DIR/powershell-vm" <<'PS' || echo "Could not stop M5GlobalWindowsRunner via SSH."
+          $ErrorActionPreference = 'Stop'
+          $task = Get-ScheduledTask -TaskName 'M5GlobalWindowsRunner'
+          if ($task.State -in 'Running', 'Queued') { Stop-ScheduledTask -InputObject $task }
+          PS
+
+          if [[ ! -e "$ci/tauri-created-manual" ]]; then
+            echo "Leaving the Windows VM on because it already had a manual hold."
+            exit 0
+          fi
+          (
+            flock -x 8
+            # The TypeNoMor watcher can shut it down later if its own queue is busy.
+            touch "$ci/automatic"
+            rm -f -- "$ci/manual" "$ci/tauri-created-manual"
+          ) 8>"$ci/control.lock"
+          if output=$("$WINDOWS_VM_DIR/windows-vm" stop 2>&1); then
+            printf '%s\n' "$output"
+          elif [[ "$output" == *"A Windows job is queued or running."* ]]; then
+            echo "A TypeNoMor Windows job is queued or running. The queue watcher will shut the VM down when idle."
+          else
+            printf '%s\n' "$output" >&2
+            exit 1
+          fi
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: [version, build-ubuntu, build-macos, build-windows]
+    timeout-minutes: 30
+    steps:
+      - uses: https://gitea.com/actions/checkout@v4
+      - uses: https://gitea.com/actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: https://gitea.com/actions/download-artifact@v3
+        with:
+          name: tauri-linux-${{ gitea.sha }}
+          path: artifacts
+      - uses: https://gitea.com/actions/download-artifact@v3
+        with:
+          name: tauri-macos-${{ gitea.sha }}
+          path: artifacts
+      - uses: https://gitea.com/actions/download-artifact@v3
+        with:
+          name: tauri-windows-${{ gitea.sha }}
+          path: artifacts
+      - name: Publish and verify Gitea and GitHub assets
+        env:
+          GITEA_SERVER_URL: ${{ gitea.server_url }}
+          GITEA_REPOSITORY: ${{ gitea.repository }}
+          GITEA_REF: ${{ gitea.ref }}
+          GITEA_SHA: ${{ gitea.sha }}
+          GITEA_PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          NODE_USE_ENV_PROXY: '1'
+        run: node scripts/release/tauri-desktop.mjs artifacts

@@ -1,0 +1,272 @@
+import { createHash } from "node:crypto";
+import { lstat, readdir, readFile, writeFile } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { extname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const packageName = "agentbridgelens-tauri";
+const sourceDir = fileURLToPath(new URL("../../apps/desktop/src-tauri/", import.meta.url));
+const installerTypes = [".msi", ".exe", ".dmg", ".deb", ".AppImage"];
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const timeout = () => AbortSignal.timeout(300_000);
+
+export async function releaseVersion({ ref, sha, desktopDir = sourceDir }) {
+  if (!/^[a-f\d]{40}$/i.test(sha ?? "")) throw new Error("GITEA_SHA must be a full Git commit SHA.");
+  const commit = sha.toLowerCase();
+  const [cargo, tauri] = await Promise.all([
+    readFile(join(desktopDir, "Cargo.toml"), "utf8"),
+    readFile(join(desktopDir, "tauri.conf.json"), "utf8"),
+  ]);
+  const cargoPackage = cargo.split(/^[ \t]*\[package\][ \t]*(?:#.*)?$/m)[1]
+    ?.split(/^[ \t]*\[/m)[0];
+  const appVersion = cargoPackage?.match(/^\s*version\s*=\s*["'](\d+\.\d+\.\d+)["']\s*(?:#.*)?$/m)?.[1];
+  if (!appVersion || JSON.parse(tauri).version !== appVersion) {
+    throw new Error("Cargo.toml and tauri.conf.json must have matching X.Y.Z versions.");
+  }
+
+  const releaseTag = `tauri-v${appVersion}`;
+  if (ref === `refs/tags/${releaseTag}`) {
+    return { appVersion, commit, registryVersion: appVersion, githubTag: releaseTag, prerelease: false };
+  }
+  if (ref !== "refs/heads/main") throw new Error(`Expected refs/heads/main or refs/tags/${releaseTag}.`);
+  const registryVersion = `${appVersion}-dev.${commit.slice(0, 12)}`;
+  return { appVersion, commit, registryVersion, githubTag: `tauri-build-${registryVersion}`, prerelease: true };
+}
+
+function repositoryParts(repository, variable) {
+  const parts = repository?.split("/") ?? [];
+  if (parts.length !== 2 || parts.some((part) => !/^[\w.-]+$/.test(part) || /^\.{1,2}$/.test(part))) {
+    throw new Error(`${variable} must be an owner/repository pair.`);
+  }
+  return parts;
+}
+
+function giteaBaseUrl(value) {
+  const url = URL.parse(value);
+  if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error("Invalid GITEA_SERVER_URL.");
+  }
+  return url.href.replace(/\/$/, "");
+}
+
+async function collectArtifacts(directory, { repository, appVersion, commit, registryVersion }) {
+  const names = (await readdir(directory)).filter((name) => installerTypes.includes(extname(name))).sort();
+  const missing = installerTypes.filter((type) => !names.some((name) => extname(name) === type));
+  if (missing.length) throw new Error(`Missing installers: ${missing.join(", ")}.`);
+
+  const payloads = new Map();
+  const files = [];
+  for (const name of names) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) throw new Error(`Unsafe installer filename: ${name}`);
+    const path = join(directory, name);
+    if (!(await lstat(path)).isFile()) throw new Error(`Installer must be a regular file: ${name}`);
+    const data = await readFile(path);
+    if (!data.length) throw new Error(`Empty installer: ${name}`);
+    payloads.set(name, data);
+    files.push({ name, bytes: data.length, sha256: sha256(data) });
+  }
+
+  const manifest = Buffer.from(JSON.stringify({
+    package: packageName,
+    version: registryVersion,
+    appVersion,
+    source: { repository, commit },
+    files,
+  }, null, 2) + "\n");
+  const sums = Buffer.from([...files, { name: "BUILD-MANIFEST.json", sha256: sha256(manifest) }]
+    .map(({ name, sha256: hash }) => `${hash}  ${name}\n`).join(""));
+  for (const [name, data] of [["BUILD-MANIFEST.json", manifest], ["SHA256SUMS", sums]]) {
+    await writeFile(join(directory, name), data, { flag: "wx" }).catch(async (error) => {
+      if (error.code !== "EEXIST") throw error;
+      const path = join(directory, name);
+      if (!(await lstat(path)).isFile()) throw new Error(`Output must be a regular file: ${name}`);
+      await writeFile(path, data);
+    });
+    payloads.set(name, data);
+  }
+  return payloads;
+}
+
+// A one-use direct Agent keeps Gitea traffic off the GitHub proxy.
+// node:http does not follow redirects.
+async function requestGitea(url, token, method = "GET", body) {
+  const headers = { Authorization: `token ${token}` };
+  if (body) {
+    headers["Content-Type"] = "application/octet-stream";
+    headers["Content-Length"] = body.length;
+  }
+  const request = url.startsWith("https:") ? httpsRequest : httpRequest;
+  const response = await new Promise((resolve, reject) => {
+    const req = request(url, { method, headers, agent: false, signal: timeout() }, resolve);
+    req.on("error", reject);
+    req.end(body);
+  });
+  const chunks = [];
+  for await (const chunk of response) chunks.push(chunk);
+  if (response.statusCode >= 300 && response.statusCode < 400) {
+    throw new Error(`Gitea ${method} refused redirect (HTTP ${response.statusCode}).`);
+  }
+  return { status: response.statusCode, data: Buffer.concat(chunks) };
+}
+
+async function publishGitea({ base, repository, owner, repo, token, version, payloads }) {
+  const path = `${encodeURIComponent(owner)}/generic/${packageName}`;
+  const packageUrl = `${base}/api/packages/${path}/${version}`;
+  for (const [name, data] of payloads) {
+    const url = `${packageUrl}/${encodeURIComponent(name)}`;
+    const upload = await requestGitea(url, token, "PUT", data);
+    if (![201, 409].includes(upload.status)) throw new Error(`Gitea upload ${name} failed (HTTP ${upload.status}).`);
+    const download = await requestGitea(url, token);
+    if (download.status !== 200) throw new Error(`Gitea download ${name} failed (HTTP ${download.status}).`);
+    if (sha256(download.data) !== sha256(data)) throw new Error(`Immutable Gitea package conflict or checksum mismatch: ${name}`);
+  }
+
+  const metadataUrl = `${base}/api/v1/packages/${path}/${version}`;
+  async function linkedRepo() {
+    const { status, data } = await requestGitea(metadataUrl, token);
+    if (status !== 200) throw new Error(`Read Gitea package association failed (HTTP ${status}).`);
+    return JSON.parse(data).repository?.full_name;
+  }
+
+  const linked = await linkedRepo();
+  if (linked === repository) return;
+  if (linked) throw new Error(`Gitea package is already linked to ${linked}.`);
+  const { status } = await requestGitea(
+    `${base}/api/v1/packages/${path}/-/link/${encodeURIComponent(repo)}`, token, "POST",
+  );
+  if (![201, 400, 409].includes(status) || await linkedRepo() !== repository) {
+    throw new Error(`Gitea package association was not verified (link HTTP ${status}).`);
+  }
+}
+
+async function publishGitHub({ api, repository, token, commit, githubTag, prerelease, payloads }) {
+  const base = `${api}/repos/${repository}`;
+  const headers = { Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" };
+  async function request(url, { method = "GET", body, binary = false, allow = [] } = {}) {
+    const response = await fetch(url, {
+      method,
+      headers: {
+        ...headers,
+        Accept: binary ? "application/octet-stream" : "application/vnd.github+json",
+        ...(body && { "Content-Type": Buffer.isBuffer(body) ? "application/octet-stream" : "application/json" }),
+      },
+      body: Buffer.isBuffer(body) || body === undefined ? body : JSON.stringify(body),
+      signal: timeout(),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (allow.includes(response.status)) return null;
+      throw new Error(`GitHub ${method} ${new URL(url).pathname} failed (HTTP ${response.status}).`);
+    }
+    return binary ? Buffer.from(await response.arrayBuffer()) : response.json();
+  }
+
+  const refUrl = `${base}/git/ref/tags/${githubTag}`;
+  let ref = await request(refUrl, { allow: [404] });
+  if (!ref) {
+    ref = await request(`${base}/git/refs`, {
+      method: "POST", body: { ref: `refs/tags/${githubTag}`, sha: commit }, allow: [422],
+    }) ?? await request(refUrl);
+  }
+  let object = ref.object;
+  const seenTags = new Set();
+  while (object.type === "tag") {
+    if (seenTags.has(object.sha)) throw new Error("GitHub annotated tag chain is cyclic.");
+    seenTags.add(object.sha);
+    object = (await request(`${base}/git/tags/${encodeURIComponent(object.sha)}`)).object;
+  }
+  if (object.type !== "commit" || object.sha !== commit) {
+    throw new Error(`GitHub tag ${githubTag} points to a different commit.`);
+  }
+
+  let release = await request(`${base}/releases/tags/${githubTag}`, { allow: [404] });
+  // The tag endpoint can omit drafts. Find one left behind by a partial publish.
+  if (!release) {
+    for (let page = 1; ; page++) {
+      const releases = await request(`${base}/releases?per_page=100&page=${page}`);
+      release = releases.find(({ tag_name }) => tag_name === githubTag);
+      if (release || releases.length < 100) break;
+    }
+  }
+  if (!release) {
+    release = await request(`${base}/releases`, {
+      method: "POST",
+      body: {
+        tag_name: githubTag,
+        target_commitish: commit,
+        name: `AgentBridgeLens Desktop ${githubTag}`,
+        body: `Built by Gitea from commit ${commit}. Verify the installers using SHA256SUMS.`,
+        draft: true,
+        prerelease,
+        make_latest: "false",
+      },
+    });
+  }
+
+  const existing = new Map(release.assets.map((asset) => [asset.name, asset]));
+  const download = (asset) => request(`${base}/releases/assets/${asset.id}`, { binary: true });
+  for (const [name, data] of payloads) {
+    const asset = existing.get(name);
+    if (asset && sha256(await download(asset)) !== sha256(data)) {
+      throw new Error(`Immutable GitHub asset conflict: ${name}`);
+    }
+  }
+  for (const [name, data] of payloads) {
+    if (existing.has(name)) continue;
+    const uploadUrl = new URL(release.upload_url.replace(/\{.*$/, ""));
+    if (![new URL(api).origin, "https://uploads.github.com"].includes(uploadUrl.origin)) {
+      throw new Error("Unexpected GitHub asset upload URL.");
+    }
+    uploadUrl.searchParams.set("name", name);
+    const asset = await request(uploadUrl, { method: "POST", body: data });
+    if (sha256(await download(asset)) !== sha256(data)) throw new Error(`GitHub download checksum mismatch: ${name}`);
+  }
+  if (release.draft) {
+    release = await request(`${base}/releases/${release.id}`, {
+      method: "PATCH", body: { draft: false, prerelease, make_latest: "false" },
+    });
+  }
+  return release;
+}
+
+export async function publishTauriDesktop(artifactsDir, {
+  env = process.env, desktopDir, githubApi = "https://api.github.com",
+} = {}) {
+  const {
+    GITEA_SERVER_URL, GITEA_REPOSITORY, GITEA_REF, GITEA_SHA,
+    GITEA_PACKAGES_TOKEN, GH_TOKEN, GH_RELEASE_REPOSITORY = "Erhao/AgentBridgeLens",
+  } = env;
+  const base = giteaBaseUrl(GITEA_SERVER_URL);
+  const [owner, repo] = repositoryParts(GITEA_REPOSITORY, "GITEA_REPOSITORY");
+  const githubRepository = repositoryParts(GH_RELEASE_REPOSITORY, "GH_RELEASE_REPOSITORY").join("/");
+  if (!GITEA_PACKAGES_TOKEN?.trim()) throw new Error("GITEA_PACKAGES_TOKEN is required.");
+  if (!GH_TOKEN?.trim()) throw new Error("GH_TOKEN is required.");
+
+  const version = await releaseVersion({ ref: GITEA_REF, sha: GITEA_SHA, desktopDir });
+  const payloads = await collectArtifacts(artifactsDir, { repository: GITEA_REPOSITORY, ...version });
+  await publishGitea({
+    base, repository: GITEA_REPOSITORY, owner, repo, token: GITEA_PACKAGES_TOKEN,
+    version: version.registryVersion, payloads,
+  });
+  console.log(`Verified Gitea package ${packageName}@${version.registryVersion}`);
+  const release = await publishGitHub({
+    api: githubApi, repository: githubRepository, token: GH_TOKEN, ...version, payloads,
+  });
+  console.log(`Verified GitHub release: ${release.html_url}`);
+  return release;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    if (process.argv[2] === "--check-version") {
+      const { appVersion, githubTag } = await releaseVersion({ ref: process.env.GITEA_REF, sha: process.env.GITEA_SHA });
+      console.log(`Verified app version ${appVersion} for ${githubTag}`);
+    } else {
+      await publishTauriDesktop(resolve(process.argv[2] ?? "artifacts"));
+    }
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

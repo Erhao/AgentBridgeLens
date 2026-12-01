@@ -15,6 +15,7 @@ env:
   HTTPS_PROXY: http://10.0.0.246:7897
   HTTP_PROXY: http://10.0.0.246:7897
   NO_PROXY: localhost,127.0.0.1,10.0.0.246,172.30.96.1
+  TAURI_CLI_VERSION: 2.13.0
   TAURI_CLI_RELEASE: https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.0
   WINDOWS_VM_DIR: /home/xinyu/.local/share/typenomor-windows
 
@@ -25,17 +26,22 @@ concurrency:
 jobs:
   version:
     runs-on: ubuntu-latest
+    outputs:
+      build_version: ${{ steps.build-version.outputs.build_version }}
     steps:
       - uses: https://gitea.com/actions/checkout@v4
       - uses: https://gitea.com/actions/setup-node@v4
         with:
           node-version: 24
-      - name: Check the desktop version and test the publisher
+      - name: Compute the desktop build version and test the publisher
+        id: build-version
         env:
           GITEA_REF: ${{ gitea.ref }}
           GITEA_SHA: ${{ gitea.sha }}
+          GITEA_RUN_NUMBER: ${{ gitea.run_number }}
         run: |
-          node scripts/release/tauri-desktop.mjs --check-version
+          build_version=$(node scripts/release/tauri-desktop.mjs --build-version)
+          printf 'build_version=%s\n' "$build_version" >> "$GITHUB_OUTPUT"
           node --test scripts/release/tauri-desktop.test.mjs
 
   boot-windows:
@@ -107,26 +113,30 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
           CARGO_TARGET_DIR: target
+          BUILD_VERSION: ${{ needs.version.outputs.build_version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           if ! command -v cargo >/dev/null || ! command -v rustc >/dev/null; then
             curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
           fi
-          if ! cargo tauri --version 2>/dev/null | grep -q '^tauri-cli 2\.'; then
+          if ! cargo tauri --version 2>/dev/null | grep -Fxq "tauri-cli $TAURI_CLI_VERSION"; then
             mkdir -p "$HOME/.cargo/bin"
             curl -fsSL "$TAURI_CLI_RELEASE/cargo-tauri-x86_64-unknown-linux-gnu.tgz" |
               tar -xz -C "$HOME/.cargo/bin"
           fi
-          cargo tauri --version | grep '^tauri-cli 2\.'
+          cargo tauri --version | grep -Fx "tauri-cli $TAURI_CLI_VERSION"
           cargo test --locked
           rm -rf target/release/bundle/{deb,appimage}
-          cargo tauri build --ci --bundles deb,appimage -- --locked
+          cargo tauri build --ci --config "{\"version\":\"$BUILD_VERSION\"}" --bundles deb,appimage -- --locked
           shopt -s nullglob
           debs=(target/release/bundle/deb/*.deb)
           appimages=(target/release/bundle/appimage/*.AppImage)
-          (( ${#debs[@]} && ${#appimages[@]} )) || { echo "Missing DEB or AppImage" >&2; exit 1; }
+          signatures=(target/release/bundle/appimage/*.AppImage.sig)
+          (( ${#debs[@]} && ${#appimages[@]} && ${#signatures[@]} )) || { echo "Missing DEB or signed AppImage" >&2; exit 1; }
           mkdir -p "$GITHUB_WORKSPACE/tauri-out"
-          cp -- "${debs[@]}" "${appimages[@]}" "$GITHUB_WORKSPACE/tauri-out/"
+          cp -- "${debs[@]}" "${appimages[@]}" "${signatures[@]}" "$GITHUB_WORKSPACE/tauri-out/"
       - uses: https://gitea.com/actions/upload-artifact@v3
         with:
           name: tauri-linux-${{ gitea.sha }}
@@ -144,28 +154,33 @@ jobs:
         working-directory: apps/desktop/src-tauri
         env:
           CARGO_TARGET_DIR: target
+          BUILD_VERSION: ${{ needs.version.outputs.build_version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           if ! command -v cargo >/dev/null || ! command -v rustc >/dev/null; then
             curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
           fi
-          if ! cargo tauri --version 2>/dev/null | grep -q '^tauri-cli 2\.'; then
+          if ! cargo tauri --version 2>/dev/null | grep -Fxq "tauri-cli $TAURI_CLI_VERSION"; then
             mkdir -p "$HOME/.cargo/bin"
             archive="$(mktemp -d)"
             trap 'rm -rf "$archive"' EXIT
             curl -fsSL "$TAURI_CLI_RELEASE/cargo-tauri-aarch64-apple-darwin.zip" -o "$archive/cli.zip"
             unzip -oq "$archive/cli.zip" -d "$HOME/.cargo/bin"
           fi
-          cargo tauri --version | grep '^tauri-cli 2\.'
+          cargo tauri --version | grep -Fx "tauri-cli $TAURI_CLI_VERSION"
           cargo test --locked
           rm -rf target/release/bundle/{dmg,macos}
-          cargo tauri build --ci --bundles dmg,app -- --locked
+          cargo tauri build --ci --config "{\"version\":\"$BUILD_VERSION\"}" --bundles dmg,app -- --locked
           test -d target/release/bundle/macos/AgentBridgeLens.app
           shopt -s nullglob
           dmgs=(target/release/bundle/dmg/*.dmg)
-          (( ${#dmgs[@]} )) || { echo "Missing DMG" >&2; exit 1; }
+          archives=(target/release/bundle/macos/*.app.tar.gz)
+          signatures=(target/release/bundle/macos/*.app.tar.gz.sig)
+          (( ${#dmgs[@]} && ${#archives[@]} && ${#signatures[@]} )) || { echo "Missing DMG or signed app archive" >&2; exit 1; }
           mkdir -p "$GITHUB_WORKSPACE/tauri-out"
-          cp -- "${dmgs[@]}" "$GITHUB_WORKSPACE/tauri-out/"
+          cp -- "${dmgs[@]}" "${archives[@]}" "${signatures[@]}" "$GITHUB_WORKSPACE/tauri-out/"
       - uses: https://gitea.com/actions/upload-artifact@v3
         with:
           name: tauri-macos-${{ gitea.sha }}
@@ -188,21 +203,26 @@ jobs:
       - uses: https://gitea.com/actions/checkout@v4
       - name: Test and build Windows installers
         working-directory: apps/desktop/src-tauri
+        env:
+          BUILD_VERSION: ${{ needs.version.outputs.build_version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
           $ErrorActionPreference = 'Stop'
           $cargoBin = 'C:\Users\builder\.cargo\bin'
           $env:Path = "$cargoBin;$env:Path"
           Get-Command cargo.exe, rustc.exe | Out-Null
+          $expectedCli = "tauri-cli $env:TAURI_CLI_VERSION"
           if (-not (Get-Command cargo-tauri.exe -ErrorAction SilentlyContinue) -or
-              (cargo tauri --version) -notmatch '^tauri-cli 2\.') {
+              (cargo tauri --version) -ne $expectedCli) {
             $archive = Join-Path $env:RUNNER_TEMP 'cargo-tauri.zip'
             $asset = "$env:TAURI_CLI_RELEASE/cargo-tauri-x86_64-pc-windows-msvc.zip"
             Invoke-WebRequest -UseBasicParsing -Uri $asset -Proxy $env:HTTPS_PROXY -OutFile $archive
             Expand-Archive -Path $archive -DestinationPath $cargoBin -Force
             Remove-Item -LiteralPath $archive
           }
-          if ((cargo tauri --version) -notmatch '^tauri-cli 2\.' -or $LASTEXITCODE -ne 0) {
-            throw 'Expected cargo-tauri v2.'
+          if ((cargo tauri --version) -ne $expectedCli -or $LASTEXITCODE -ne 0) {
+            throw "Expected $expectedCli."
           }
           cargo test --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -212,15 +232,25 @@ jobs:
             $old = Join-Path $bundle $type
             if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
           }
-          cargo tauri build --ci --bundles msi,nsis -- --locked
+          # WiX rejects a dotted prerelease in ProductVersion. The app and NSIS use full SemVer.
+          # Pass the JSON by file to preserve quotes in Windows PowerShell.
+          $configPath = Join-Path $env:RUNNER_TEMP 'tauri-build-config.json'
+          $config = @{
+            version = $env:BUILD_VERSION
+            bundle = @{ windows = @{ wix = @{ version = ($env:BUILD_VERSION -split '-')[0] } } }
+          } | ConvertTo-Json -Depth 6 -Compress
+          [IO.File]::WriteAllText($configPath, $config)
+          cargo tauri build --ci --config $configPath --bundles msi,nsis -- --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $msi = @(Get-ChildItem -Path "$bundle/msi/*.msi" -File)
-          $exe = @(Get-ChildItem -Path "$bundle/nsis/*.exe" -File)
-          if (!$msi.Count -or !$exe.Count) { throw 'Missing MSI or NSIS installer.' }
+          $exe = @(Get-ChildItem -Path "$bundle/nsis/*-setup.exe" -File)
+          $exeSig = @(Get-ChildItem -Path "$bundle/nsis/*-setup.exe.sig" -File)
+          $msiSig = @(Get-ChildItem -Path "$bundle/msi/*.msi.sig" -File)
+          if (!$msi.Count -or !$exe.Count -or !$exeSig.Count) { throw 'Missing MSI or signed NSIS installer.' }
           $stage = Join-Path $env:GITHUB_WORKSPACE 'tauri-out'
           New-Item -ItemType Directory -Path $stage -Force | Out-Null
-          Copy-Item -LiteralPath (($msi + $exe).FullName) -Destination $stage
+          Copy-Item -LiteralPath (($msi + $exe + $exeSig + $msiSig).FullName) -Destination $stage
       - uses: https://gitea.com/actions/upload-artifact@v3
         with:
           name: tauri-windows-${{ gitea.sha }}
@@ -290,6 +320,9 @@ jobs:
 
   publish:
     runs-on: ubuntu-latest
+    concurrency:
+      group: tauri-desktop-update-feed
+      cancel-in-progress: false
     needs: [version, build-ubuntu, build-macos, build-windows]
     timeout-minutes: 30
     steps:
@@ -315,6 +348,7 @@ jobs:
           GITEA_REPOSITORY: ${{ gitea.repository }}
           GITEA_REF: ${{ gitea.ref }}
           GITEA_SHA: ${{ gitea.sha }}
+          TAURI_BUILD_VERSION: ${{ needs.version.outputs.build_version }}
           GITEA_PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           NODE_USE_ENV_PROXY: '1'

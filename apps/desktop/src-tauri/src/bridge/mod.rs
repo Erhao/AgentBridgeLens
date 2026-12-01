@@ -5,10 +5,11 @@ mod mcp_http;
 mod mcp_tools;
 mod source_tracer;
 mod state;
+pub mod updater;
 mod ws_relay;
 
 pub use client_snippets::{client_snippets, ClientSnippets};
-pub use config::{BridgeConfig, ConfigError};
+pub use config::{BridgeConfig, ConfigError, UpdateChannel};
 pub use manager::{BridgeManager, ManagerError};
 pub use source_tracer::SourceTracer;
 pub use state::{ActivityEntry, BridgeEvent, BridgeState, ServerStatus};

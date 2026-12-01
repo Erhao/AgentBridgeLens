@@ -7,7 +7,10 @@ use tauri::{
 };
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::commands::ControlPanel;
+use crate::{
+    commands::ControlPanel,
+    updater::{self, Updates},
+};
 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "status", "Stopped · 0 online", false, None::<&str>)?;
@@ -15,7 +18,12 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let restart = MenuItem::with_id(app, "restart", "Restart Bridge", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&status, &separator, &show, &restart, &quit])?;
+    let updates = MenuItem::with_id(app, "updates", "Check for Updates", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[&status, &separator, &show, &restart, &updates, &quit],
+    )?;
+    app.manage(Updates::new(updates));
     let tray = TrayIconBuilder::with_id("bridge")
         .icon(Image::from_bytes(include_bytes!("../icons/32x32.png"))?)
         .tooltip("AgentBridgeLens · Stopped")
@@ -23,6 +31,10 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => show_panel(app),
+            "updates" => {
+                show_panel(app);
+                tauri::async_runtime::spawn(updater::from_tray(app.clone()));
+            }
             "restart" => {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {

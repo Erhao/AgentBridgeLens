@@ -7,6 +7,8 @@ use super::BridgeConfig;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientSnippets {
+    pub antigravity: Value,
+    pub codex: String,
     pub cursor: Value,
     pub claude_code: Value,
     pub windsurf: Value,
@@ -30,20 +32,35 @@ pub fn client_snippets(
 
     let mut cursor = json!({ "url": url.as_str() });
     let mut windsurf = json!({ "serverUrl": url.as_str() });
+    let mut codex = format!(
+        "[mcp_servers.agentbridgelens]\nurl = {}",
+        toml_string(url.as_str())
+    );
     if let Some(token) = config.token() {
-        let headers = json!({ "Authorization": format!("Bearer {token}") });
+        let auth = format!("Bearer {token}");
+        let headers = json!({ "Authorization": auth });
         cursor["headers"] = headers.clone();
         windsurf["headers"] = headers;
+        codex.push_str(&format!(
+            "\nhttp_headers = {{ Authorization = {} }}",
+            toml_string(&auth)
+        ));
     }
     let mut http = cursor.clone();
     http["type"] = json!("http");
 
     Ok(ClientSnippets {
+        antigravity: wrap(cursor.clone()),
+        codex,
         cursor: wrap(cursor),
         claude_code: wrap(http.clone()),
         windsurf: wrap(windsurf),
         generic_http: http,
     })
+}
+
+fn toml_string(value: &str) -> String {
+    serde_json::to_string(value).expect("string serialization cannot fail")
 }
 
 fn wrap(server: Value) -> Value {
@@ -67,6 +84,16 @@ mod tests {
         let headers = json!({ "Authorization": "Bearer shared-token" });
         let http = json!({ "url": url, "type": "http", "headers": headers });
         assert_eq!(
+            snippets.antigravity,
+            wrap(json!({ "url": url, "headers": headers }))
+        );
+        assert_eq!(
+            snippets.codex,
+            format!(
+                "[mcp_servers.agentbridgelens]\nurl = \"{url}\"\nhttp_headers = {{ Authorization = \"Bearer shared-token\" }}"
+            )
+        );
+        assert_eq!(
             snippets.cursor,
             wrap(json!({ "url": url, "headers": headers }))
         );
@@ -86,6 +113,10 @@ mod tests {
             ..BridgeConfig::default()
         };
         let snippets = client_snippets(&config, None).unwrap();
+        assert_eq!(
+            snippets.codex,
+            "[mcp_servers.agentbridgelens]\nurl = \"http://127.0.0.1:19223/mcp\""
+        );
         assert_eq!(
             snippets.generic_http,
             json!({ "url": "http://127.0.0.1:19223/mcp", "type": "http" })

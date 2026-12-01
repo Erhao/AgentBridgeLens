@@ -17,21 +17,41 @@ cargo tauri dev
 
 关闭窗口会把控制面板隐藏到托盘。从托盘选择 **Show Control Panel** 可以重新打开，选择 **Quit** 会先停止 Bridge，再退出应用。Linux 桌面需要支持 StatusNotifierItem 的系统托盘。已注册的浏览器断开后会在当前应用会话中显示为离线。
 
+## 自动更新
+
+在控制面板的 **Settings → Updates** 选择更新通道，再点 **Save & Apply**。已有设置文件会默认使用 **Dev**，并在启动约 5 秒后自动检查。也可以点 **Check Now**，或从托盘选择 **Check for Updates**。
+
+- **Dev (main builds)** 接收 `main` 的预发布，应用版本为 `X.Y.Z-dev.<Gitea 运行编号>`。同一基础版本按运行编号递增。
+- **Stable (releases)** 接收 `tauri-vX.Y.Z` 的正式版。首次正式发布前，控制面板会提示你等待或切换到 Dev。
+
+有新版时，控制面板会显示版本、通道和 **Update & Restart**。应用会验证签名及其对应版本，在重启前停止 Bridge。Linux 自动更新使用 AppImage，使用 DEB 安装的用户可从对应 Release 下载新 DEB 后安装。
+
+### macOS 首次启动
+
+从 DMG 将 AgentBridgeLens 拖入 **应用程序**。如果 Gatekeeper 阻止从项目 Release 下载的应用首次启动，核对该安装包的 `SHA256SUMS` 后，在终端运行：
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/AgentBridgeLens.app"
+```
+
+然后重新打开应用。
+
 ## 发布三平台安装包
 
 [构建工作流](../.gitea/workflows/tauri-desktop.yml) 在 Gitea Actions 运行。将 `apps/desktop/**`、该工作流或 Tauri 发布脚本与测试的改动推送到 Gitea 的 `main`，即可触发预发布。也可以在 Gitea Actions 中选择 `main` 或匹配版本的 `tauri-vX.Y.Z` 标签手动运行。
 
-1. 校验 `Cargo.toml` 和 `tauri.conf.json` 的版本，并运行发布脚本测试。
-2. 三端运行 `cargo test --locked` 并生成安装包。Ubuntu 使用 `ubuntu-latest`，macOS 使用 `macos-arm64`。Windows 由 M5-PLUS 的 `docker-builder` 启动 `typenomor-windows` VM 和 `M5GlobalWindowsRunner` 计划任务，再交给 `m5-windows-x64` 构建。
+1. 校验 `Cargo.toml` 和 `tauri.conf.json` 的版本，计算应用构建版本，并运行发布脚本测试。
+2. 三端运行 `cargo test --locked`，使用 Gitea 仓库密钥 `TAURI_SIGNING_PRIVATE_KEY`（空密码）生成签名更新制品。Windows MSI 的 WiX 产品版本使用纯数字 `X.Y.Z`，应用和 NSIS 保留完整应用版本。Ubuntu 使用 `ubuntu-latest`，macOS 使用 `macos-arm64`。Windows 由 M5-PLUS 的 `docker-builder` 启动 `typenomor-windows` VM 和 `M5GlobalWindowsRunner` 计划任务，再交给 `m5-windows-x64` 构建。
 3. Windows 构建结束后，清理任务释放 VM。其他 Tauri 构建仍需使用时，VM 继续运行，单次运行的计划任务会在空闲后重新启动。若 TypeNoMor 任务还在排队或运行，现有队列服务会在空闲后关机。已有的人工开机保留状态会继续生效。
-4. 发布脚本将 5 类安装包、`BUILD-MANIFEST.json` 和 `SHA256SUMS` 写入 Gitea Generic 制品库 `agentbridgelens-tauri`，逐个回下载校验 SHA-256，再向 GitHub Releases 交付同一批文件。GitHub 草稿的所有附件通过回下载校验后才会公开。
+4. 发布脚本将 5 类安装包、macOS 更新归档、更新签名、`BUILD-MANIFEST.json` 和 `SHA256SUMS` 写入 Gitea Generic 制品库 `agentbridgelens-tauri`，逐个回下载校验 SHA-256，再向 GitHub Releases 交付同一批文件。GitHub 草稿的所有附件通过回下载校验后才会公开。
+5. 安装包 Release 公开后，发布脚本更新 GitHub 固定预发布 [`tauri-update-feed`](https://github.com/Erhao/AgentBridgeLens/releases/tag/tauri-update-feed)。`main` 更新 `dev.json`，正式标签同时更新 `stable.json` 和 `dev.json`。两个 JSON 都引用已核验的 GitHub 安装包或更新归档，并包含对应的 Minisign 签名。该 Release 的附件需要允许替换。
 
 ### 发布版本
 
-| Gitea 触发来源 | Gitea 制品版本 | GitHub Release |
-| --- | --- | --- |
-| `main` | `<版本>-dev.<12 位提交哈希>` | `tauri-build-<版本>-dev.<12 位提交哈希>`（预发布） |
-| `tauri-vX.Y.Z` 标签 | `X.Y.Z` | `tauri-vX.Y.Z`（正式版） |
+| Gitea 触发来源 | 应用版本 | Gitea 制品版本 | GitHub Release |
+| --- | --- | --- | --- |
+| `main` | `X.Y.Z-dev.<Gitea 运行编号>` | `<版本>-dev.<12 位提交哈希>` | `tauri-build-<版本>-dev.<12 位提交哈希>`（预发布） |
+| `tauri-vX.Y.Z` 标签 | `X.Y.Z` | `X.Y.Z` | `tauri-vX.Y.Z`（正式版） |
 
 正式发布前，同步更新 `apps/desktop/src-tauri/Cargo.toml` 和 `tauri.conf.json` 的版本，并提交对应的 `Cargo.lock`。在待发布的提交上创建标签并推送到 Gitea。
 

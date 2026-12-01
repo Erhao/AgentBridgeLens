@@ -4,7 +4,9 @@
   "version": "0.6.0",
   "identifier": "io.agentbridgelens.desktop",
   "build": {
-    "features": ["desktop"],
+    "features": [
+      "desktop"
+    ],
     "frontendDist": "../frontend"
   },
   "app": {
@@ -39,6 +41,19 @@
     "publisher": "AgentBridgeLens",
     "category": "DeveloperTool",
     "shortDescription": "Local Bridge for Chrome and MCP clients",
-    "longDescription": "Run the AgentBridgeLens Bridge, manage Chrome connections, configure MCP clients, and inspect tool activity from a desktop control panel."
+    "longDescription": "Run the AgentBridgeLens Bridge, manage Chrome connections, configure MCP clients, and inspect tool activity from a desktop control panel.",
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFDOUUzQUFBRjA0MDI3NkIKUldSckowRHdxanFlSE1SNXZHMU81VTlUZ3JnRjdqdmpWb2tTeE44bm44NHJZekFnMXBXYU5FV2IK",
+      "requireSignedVersion": true,
+      "endpoints": [
+        "https://github.com/Erhao/AgentBridgeLens/releases/download/tauri-update-feed/dev.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

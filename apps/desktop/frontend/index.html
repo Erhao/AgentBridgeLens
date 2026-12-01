@@ -24,6 +24,22 @@
       </div>
     </header>
 
+    <aside id="update-banner" class="update-banner" aria-label="Desktop update" hidden>
+      <div class="update-banner-copy">
+        <strong id="update-banner-version"></strong>
+        <span id="update-banner-channel" class="update-channel"></span>
+      </div>
+      <div class="update-actions">
+        <button type="button" id="update-banner-install" class="primary">Update &amp; Restart</button>
+        <button type="button" id="update-dismiss">Dismiss</button>
+      </div>
+      <div id="update-download" class="update-download" hidden>
+        <progress id="update-progress" aria-label="Update download progress"></progress>
+        <span id="update-progress-text" class="muted"></span>
+      </div>
+      <p id="update-banner-error" class="error" role="alert" hidden></p>
+    </aside>
+
     <p id="preview" class="notice" hidden>Browser preview. Open AgentBridgeLens Desktop to manage the Bridge.</p>
     <p id="bridge-error" class="notice error" role="alert" hidden></p>
 
@@ -66,14 +82,16 @@
       </div>
       <p id="binding-note" class="notice" hidden></p>
       <div id="snippet-tabs" class="tabs client-tabs" role="tablist" aria-label="MCP client">
-        <button type="button" role="tab" id="client-cursor" data-client="cursor" aria-controls="snippet-panel" aria-selected="true">Cursor</button>
+        <button type="button" role="tab" id="client-antigravity" data-client="antigravity" aria-controls="snippet-panel" aria-selected="true">Antigravity</button>
+        <button type="button" role="tab" id="client-codex" data-client="codex" aria-controls="snippet-panel" aria-selected="false" tabindex="-1">Codex</button>
+        <button type="button" role="tab" id="client-cursor" data-client="cursor" aria-controls="snippet-panel" aria-selected="false" tabindex="-1">Cursor</button>
         <button type="button" role="tab" id="client-claude" data-client="claudeCode" aria-controls="snippet-panel" aria-selected="false" tabindex="-1">Claude Code</button>
         <button type="button" role="tab" id="client-windsurf" data-client="windsurf" aria-controls="snippet-panel" aria-selected="false" tabindex="-1">Windsurf</button>
         <button type="button" role="tab" id="client-generic" data-client="genericHttp" aria-controls="snippet-panel" aria-selected="false" tabindex="-1">Generic HTTP</button>
       </div>
-      <div id="snippet-panel" class="snippet-panel" role="tabpanel" aria-labelledby="client-cursor">
+      <div id="snippet-panel" class="snippet-panel" role="tabpanel" aria-labelledby="client-antigravity">
         <div class="snippet-header">
-          <span id="client-location" class="muted">.cursor/mcp.json</span>
+          <span id="client-location" class="muted">mcp_config.json</span>
           <button type="button" id="copy-snippet" disabled>Copy JSON</button>
         </div>
         <pre tabindex="0"><code id="snippet"></code></pre>
@@ -121,6 +139,24 @@
           <div class="settings-row">
             <h3>Startup</h3>
             <label class="checkbox"><input name="auto_start_bridge" type="checkbox"> Auto-start Bridge when AgentBridgeLens opens</label>
+          </div>
+          <div class="settings-row" id="updates-settings">
+            <h3>Updates</h3>
+            <div class="field-stack">
+              <label>Update channel
+                <select name="update_channel" id="update-channel">
+                  <option value="dev">Dev (main builds)</option>
+                  <option value="stable">Stable (releases)</option>
+                </select>
+              </label>
+              <label class="checkbox"><input name="auto_check_updates" type="checkbox" checked> Auto-check on startup</label>
+              <p class="muted">Installed version <code id="installed-version">—</code></p>
+              <div class="update-actions">
+                <button type="button" id="update-check" disabled>Check Now</button>
+                <button type="button" id="update-install" class="primary" hidden>Update &amp; Restart</button>
+              </div>
+              <p id="update-message" class="muted" role="status"></p>
+            </div>
           </div>
           <div class="form-footer">
             <p id="settings-message" role="status"></p>

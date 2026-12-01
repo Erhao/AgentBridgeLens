@@ -10,6 +10,14 @@ use thiserror::Error;
 
 use super::utf16_length;
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateChannel {
+    #[default]
+    Dev,
+    Stable,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub struct BridgeConfig {
@@ -21,6 +29,8 @@ pub struct BridgeConfig {
     pub allowed_origins: Vec<String>,
     pub bound_browser_id: Option<String>,
     pub auto_start_bridge: bool,
+    pub update_channel: UpdateChannel,
+    pub auto_check_updates: bool,
 }
 
 impl Default for BridgeConfig {
@@ -34,6 +44,8 @@ impl Default for BridgeConfig {
             allowed_origins: vec![],
             bound_browser_id: None,
             auto_start_bridge: true,
+            update_channel: UpdateChannel::default(),
+            auto_check_updates: true,
         }
     }
 }
@@ -115,5 +127,22 @@ impl BridgeConfig {
 
     pub(crate) fn token(&self) -> Option<&str> {
         self.token.as_deref().filter(|token| !token.is_empty())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_update_preferences_for_existing_configs() {
+        let config: BridgeConfig = serde_json::from_str(r#"{"ws_port":19224}"#).unwrap();
+        assert_eq!(config.ws_port, 19224);
+        assert_eq!(config.update_channel, UpdateChannel::Dev);
+        assert!(config.auto_check_updates);
+        assert_eq!(
+            serde_json::to_value(UpdateChannel::Stable).unwrap(),
+            "stable"
+        );
     }
 }

@@ -4,6 +4,8 @@ const invoke = tauri?.core?.invoke;
 const form = $("settings-form");
 const targetBrowser = $("target-browser");
 const locations = {
+  antigravity: "mcp_config.json",
+  codex: "~/.codex/config.toml",
   cursor: ".cursor/mcp.json",
   claudeCode: ".mcp.json",
   windsurf: "~/.codeium/windsurf/mcp_config.json",
@@ -14,9 +16,15 @@ let snapshot;
 let busy = false;
 let refreshPending = false;
 let refreshTimer;
-let client = "cursor";
+let client = "antigravity";
 let snippetRequest = 0;
 let toastTimer;
+let updateStatus;
+let updateError = "";
+let dismissedUpdate;
+let checkingUpdate = false;
+let downloadingUpdate = false;
+let downloadProgress;
 
 function notice(id, message) {
   const element = $(id);
@@ -80,7 +88,10 @@ let snippets;
 let snippetMessage = "";
 function renderSnippet() {
   $("client-location").textContent = locations[client];
-  $("snippet").textContent = snippets ? JSON.stringify(snippets[client], null, 2) : snippetMessage;
+  const value = snippets?.[client];
+  const isText = typeof value === "string";
+  $("snippet").textContent = snippets ? (isText ? value : JSON.stringify(value, null, 2)) : snippetMessage;
+  $("copy-snippet").textContent = isText ? "Copy TOML" : "Copy JSON";
   $("copy-snippet").disabled = !snippets;
 }
 
@@ -198,6 +209,103 @@ function fillForm(config) {
   }
 }
 
+function updateKey(status) {
+  return status?.state === "available" ? `${status.channel}/${status.latest_version}` : undefined;
+}
+
+function renderUpdates() {
+  const key = updateKey(updateStatus);
+  const unsavedChannel = snapshot && $("update-channel").value !== snapshot.config.update_channel;
+  const updateBusy = checkingUpdate || downloadingUpdate;
+  $("update-banner").hidden = !downloadingUpdate && (!key || key === dismissedUpdate);
+  $("update-banner-version").textContent = key ? `Update available · v${updateStatus.latest_version}` : "Desktop update";
+  $("update-banner-channel").textContent = (updateStatus?.channel ?? snapshot?.config.update_channel) === "stable" ? "Stable" : "Dev";
+  $("update-banner-install").disabled = busy || updateBusy;
+  $("update-dismiss").hidden = downloadingUpdate;
+  $("update-download").hidden = !downloadingUpdate;
+  notice("update-banner-error", updateError);
+  $("update-check").disabled = !snapshot || busy || updateBusy || unsavedChannel;
+  $("update-install").hidden = !key || unsavedChannel;
+  $("update-install").disabled = busy || updateBusy;
+  $("update-channel").disabled = updateBusy;
+
+  const progress = $("update-progress");
+  let downloadText = "Preparing update…";
+  if (downloadProgress?.total > 0) {
+    const { downloaded, total } = downloadProgress;
+    progress.max = total;
+    progress.value = downloaded;
+    downloadText = downloaded >= total ? "Verifying and installing…" : `Downloading · ${Math.floor(downloaded / total * 100)}%`;
+  } else {
+    progress.removeAttribute("value");
+    if (downloadProgress?.downloaded) {
+      downloadText = `Downloading · ${(downloadProgress.downloaded / 1048576).toFixed(1)} MB`;
+    }
+  }
+  $("update-progress-text").textContent = downloadText;
+
+  const message = checkingUpdate ? "Checking for updates…"
+    : downloadingUpdate ? downloadText
+    : unsavedChannel ? "Save your settings to check the selected channel."
+    : updateError || updateStatus?.message
+      || (!invoke ? "Open AgentBridgeLens Desktop to check for updates." : "");
+  $("update-message").textContent = message;
+  $("update-message").classList.toggle("error", Boolean(!unsavedChannel && !updateBusy
+    && (updateError || updateStatus?.state === "error")));
+}
+
+function receiveUpdate(status) {
+  if (snapshot && status.channel !== snapshot.config.update_channel) return;
+  updateStatus = status;
+  updateError = "";
+  if (status.state === "up_to_date") downloadingUpdate = false;
+  renderUpdates();
+}
+
+function receiveProgress(progress) {
+  downloadingUpdate = true;
+  updateError = "";
+  downloadProgress = progress;
+  renderUpdates();
+}
+
+function receiveUpdateError(message) {
+  downloadingUpdate = false;
+  downloadProgress = undefined;
+  updateError = message;
+  dismissedUpdate = undefined;
+  renderUpdates();
+}
+
+async function checkForUpdates() {
+  if ($("update-check").disabled) return;
+  checkingUpdate = true;
+  dismissedUpdate = undefined;
+  updateError = "";
+  renderUpdates();
+  try {
+    receiveUpdate(await invoke("check_for_updates", { channel: snapshot.config.update_channel }));
+  } catch (error) {
+    receiveUpdateError(`Could not check for updates: ${error}`);
+  } finally {
+    checkingUpdate = false;
+    renderUpdates();
+  }
+}
+
+async function installUpdate() {
+  if (busy || checkingUpdate || downloadingUpdate || !updateKey(updateStatus)) return;
+  receiveProgress({ downloaded: 0, total: null });
+  try {
+    await invoke("install_update", { channel: updateStatus.channel });
+  } catch (error) {
+    receiveUpdateError(`Could not install the update: ${error}`);
+  } finally {
+    downloadingUpdate = false;
+    renderUpdates();
+  }
+}
+
 function updateControls() {
   const running = snapshot?.status.status === "running";
   for (const button of $("bridge-actions").querySelectorAll("button")) {
@@ -207,6 +315,7 @@ function updateControls() {
   }
   $("settings-fields").disabled = !snapshot || busy;
   $("clear-activities").disabled = busy || !snapshot?.activities.length;
+  renderUpdates();
 }
 
 function render(next) {
@@ -216,10 +325,16 @@ function render(next) {
   snapshot = next;
   const running = next.status.status === "running";
   $("version").textContent = `v${next.version}`;
+  $("installed-version").textContent = `v${next.version}`;
   $("bridge-state").textContent = running ? "Running" : "Stopped";
   $("bridge-state").classList.toggle("online", running);
   notice("bridge-error", next.error);
   if (!previous) fillForm(next.config);
+  if (next.config.update_channel !== previous?.config.update_channel) {
+    if (updateStatus?.channel !== next.config.update_channel) updateStatus = next.available_update;
+    updateError = "";
+    dismissedUpdate = undefined;
+  }
   if (configChanged) renderEndpoints(next.config);
   if (browsersChanged) renderBrowsers(next.browsers);
   if (!$("clients").hidden && (configChanged || browsersChanged)) updateSnippet();
@@ -302,6 +417,8 @@ function formConfig() {
     allowed_origins: data.get("allowed_origins").split(",").map((value) => value.trim()).filter(Boolean),
     bound_browser_id: data.get("bound_browser_id") || null,
     auto_start_bridge: data.has("auto_start_bridge"),
+    update_channel: $("update-channel").value,
+    auto_check_updates: data.has("auto_check_updates"),
   };
   for (const host of [config.ws_host, config.http_host]) {
     if (!host || /[\s/?#@\[\]\\]/.test(host)) throw new Error("Enter a hostname or IP address without a scheme or brackets.");
@@ -331,6 +448,7 @@ form.addEventListener("submit", (event) => {
     settingsMessage("Applying settings…");
     run("save_config", { config }, (next) => {
       fillForm(next.config);
+      render(next);
       settingsMessage("Settings saved.");
     }, (error) => settingsMessage(error, true));
   } catch (error) {
@@ -358,6 +476,15 @@ for (const button of $("bridge-actions").querySelectorAll("button")) {
   }));
 }
 
+$("update-channel").addEventListener("change", renderUpdates);
+$("update-check").addEventListener("click", checkForUpdates);
+$("update-install").addEventListener("click", installUpdate);
+$("update-banner-install").addEventListener("click", installUpdate);
+$("update-dismiss").addEventListener("click", () => {
+  dismissedUpdate = updateKey(updateStatus);
+  renderUpdates();
+});
+
 $("copy-ws").addEventListener("click", () => copy($("ws-url").textContent, "WebSocket address copied"));
 $("copy-http").addEventListener("click", () => copy($("http-url").textContent, "MCP address copied"));
 $("copy-snippet").addEventListener("click", () => copy($("snippet").textContent, "JSON copied"));
@@ -372,12 +499,22 @@ async function initialize() {
     $("bridge-state").textContent = "Preview";
     renderEndpoints({ ws_host: "127.0.0.1", ws_port: 19222, http_host: "127.0.0.1", http_port: 19223 });
     renderBrowsers([]);
+    renderUpdates();
     return;
   }
 
   try {
-    await Promise.all(["status", "browsers", "activity"].map((name) =>
-      tauri.event.listen(`bridge://${name}`, scheduleRefresh)));
+    await Promise.all([
+      ...["status", "browsers", "activity"].map((name) =>
+        tauri.event.listen(`bridge://${name}`, scheduleRefresh)),
+      tauri.event.listen("app://update", ({ payload }) => receiveUpdate(payload)),
+      tauri.event.listen("app://update-progress", ({ payload }) => receiveProgress(payload)),
+      tauri.event.listen("app://update-error", ({ payload }) => receiveUpdateError(payload)),
+      tauri.event.listen("app://show-updates", () => {
+        $("tab-settings").click();
+        $("updates-settings").scrollIntoView({ block: "nearest" });
+      }),
+    ]);
   } catch (error) {
     toast(`Could not subscribe to Bridge updates: ${error}`);
   }

@@ -72,6 +72,34 @@ button.primary:not(:disabled):hover { background: var(--muted); border-color: va
 .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .status.online { color: var(--online); }
 .status.failed, .error { color: var(--error); }
+.update-banner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--blue);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.update-banner-copy, .update-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.update-banner-copy strong { overflow-wrap: anywhere; }
+.update-channel {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.update-download { display: grid; grid-column: 1 / -1; gap: 4px; font-size: 12px; }
+.update-download progress { width: 100%; height: 6px; accent-color: var(--blue); }
+#update-banner-error { grid-column: 1 / -1; }
+#update-message:empty { display: none; }
+@media (max-width: 560px) {
+  .update-banner { grid-template-columns: 1fr; }
+}
 .notice { margin-top: 14px; padding: 10px 12px; border-left: 2px solid var(--control); background: var(--surface); }
 .notice.error { border-left-color: var(--error); }
 .endpoints { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 24px 0 16px; }

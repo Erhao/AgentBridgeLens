@@ -283,8 +283,9 @@ async function publishGitHub({ api, repository, token, commit, githubTag, prerel
       method: "PATCH", body: { draft: false, prerelease, make_latest: "false" },
     });
   }
+  const publishedAssets = new Map((release.assets ?? []).map((asset) => [asset.name, asset]));
   const platforms = Object.fromEntries([...targets].map(([target, { name, signature }]) => {
-    const url = existing.get(name)?.browser_download_url;
+    const url = (publishedAssets.get(name) ?? existing.get(name))?.browser_download_url;
     const expected = `https://github.com/${repository}/releases/download/${githubTag}/${name}`;
     if (url?.toLowerCase() !== expected.toLowerCase()) throw new Error(`Unexpected download URL for ${name}.`);
     return [target, { url, signature }];

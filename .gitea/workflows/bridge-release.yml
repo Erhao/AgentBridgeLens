@@ -19,7 +19,7 @@ jobs:
       - uses: https://gitea.com/actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm install --global pnpm@10.33.3
+      - run: bash scripts/build/ci-pnpm.sh
       - uses: https://gitea.com/actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'

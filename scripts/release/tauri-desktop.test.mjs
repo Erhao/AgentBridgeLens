@@ -310,6 +310,16 @@ test("stable delivery validates GitHub configuration before contacting Gitea", a
   assert.deepEqual(registry.requests, []);
 });
 
+test("tag globs and manual dispatch cannot publish an RC, a build tag or a bare version", async (t) => {
+  const { env, registry, github, publish } = await setup(t, { stable: true });
+  for (const tag of ["tauri-v1.2.3-rc.1", "tauri-v1.2.3+build.5", "tauri-build-1.2.3-dev.289", "v1.2.3"]) {
+    env.GITEA_REF = `refs/tags/${tag}`;
+    await assert.rejects(publish, /Expected refs\/heads\/main or refs\/tags\/tauri-v1\.2\.3/);
+  }
+  assert.deepEqual(registry.requests, []);
+  assert.deepEqual(github.requests, []);
+});
+
 test("refuses Gitea redirects", async (t) => {
   const { registry, github, publish } = await setup(t);
   registry.redirect = true;

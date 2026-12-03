@@ -1,4 +1,4 @@
-name: Tauri Desktop build and release
+name: Desktop app · preview and stable releases
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
       - 'apps/desktop/**'
       - '.gitea/workflows/tauri-desktop.yml'
       - 'scripts/release/tauri-desktop.mjs'
+      - 'scripts/release/gitea-generic.mjs'
       - 'scripts/release/tauri-desktop.test.mjs'
   workflow_dispatch:
 
@@ -21,7 +22,7 @@ env:
 
 concurrency:
   group: tauri-desktop-${{ gitea.ref }}
-  cancel-in-progress: ${{ gitea.ref == 'refs/heads/main' }}
+  cancel-in-progress: false
 
 jobs:
   version:
@@ -349,6 +350,7 @@ jobs:
           GITEA_REF: ${{ gitea.ref }}
           GITEA_SHA: ${{ gitea.sha }}
           TAURI_BUILD_VERSION: ${{ needs.version.outputs.build_version }}
+          GITEA_RUN_NUMBER: ${{ gitea.run_number }}
           GITEA_PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           NODE_USE_ENV_PROXY: '1'

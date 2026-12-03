@@ -2,6 +2,10 @@
 
 桌面版把 Rust Bridge 和 Tauri v2 控制面板放在同一个进程里。Rust Bridge 负责 Chrome WebSocket 连接和 MCP Streamable HTTP，Tauri 负责托盘、窗口和本机设置。控制面板使用静态 HTML、CSS 和 ES 模块，无需安装前端依赖。
 
+## 安装
+
+打开[桌面下载页](https://github.com/Erhao/AgentBridgeLens/releases/tag/tauri-update-feed)选择对应系统的安装包。该页列出当前预览版，首个正式版发布后也会提供稳定版链接。Windows x64 推荐 EXE，集中部署可选 MSI；macOS 目前提供 Apple 芯片 DMG；Ubuntu x64 提供 DEB 与支持自动更新的 AppImage。
+
 ## 本地开发
 
 安装稳定版 Rust 和各平台的 Tauri 系统依赖。Linux 需要 WebKitGTK 4.1。Windows 需要 Visual Studio C++ Build Tools 和 WebView2。macOS 需要 Xcode 命令行工具。具体安装步骤见 [Tauri 官方指南](https://v2.tauri.app/start/prerequisites/)。
@@ -43,14 +47,16 @@ xattr -dr com.apple.quarantine "/Applications/AgentBridgeLens.app"
 1. 校验 `Cargo.toml` 和 `tauri.conf.json` 的版本，计算应用构建版本，并运行发布脚本测试。
 2. 三端运行 `cargo test --locked`，使用 Gitea 仓库密钥 `TAURI_SIGNING_PRIVATE_KEY`（空密码）生成签名更新制品。Windows MSI 的 WiX 产品版本使用纯数字 `X.Y.Z`，应用和 NSIS 保留完整应用版本。Ubuntu 使用 `ubuntu-latest`，macOS 使用 `macos-arm64`。Windows 由 M5-PLUS 的 `docker-builder` 启动 `typenomor-windows` VM 和 `M5GlobalWindowsRunner` 计划任务，再交给 `m5-windows-x64` 构建。
 3. Windows 构建结束后，清理任务释放 VM。其他 Tauri 构建仍需使用时，VM 继续运行，单次运行的计划任务会在空闲后重新启动。若 TypeNoMor 任务还在排队或运行，现有队列服务会在空闲后关机。已有的人工开机保留状态会继续生效。
-4. 发布脚本将 5 类安装包、macOS 更新归档、更新签名、`BUILD-MANIFEST.json` 和 `SHA256SUMS` 写入 Gitea Generic 制品库 `agentbridgelens-tauri`，逐个回下载校验 SHA-256，再向 GitHub Releases 交付同一批文件。GitHub 草稿的所有附件通过回下载校验后才会公开。
-5. 安装包 Release 公开后，发布脚本更新 GitHub 固定预发布 [`tauri-update-feed`](https://github.com/Erhao/AgentBridgeLens/releases/tag/tauri-update-feed)。`main` 更新 `dev.json`，正式标签同时更新 `stable.json` 和 `dev.json`。两个 JSON 都引用已核验的 GitHub 安装包或更新归档，并包含对应的 Minisign 签名。该 Release 的附件需要允许替换。
+4. 发布脚本将 5 类安装包、macOS 更新归档、更新签名、`BUILD-MANIFEST.json` 和 `SHA256SUMS` 写入 Gitea Generic 制品库 `agentbridgelens-tauri`，逐个回下载校验 SHA-256，再向 GitHub Releases 交付同一批文件。正式 Release 在草稿内收齐并回下载核验附件后公开。
+5. `main` 把已核验的附件上传到固定的 `tauri-update-feed` 预发布，使用 `preview-<运行编号>-<短哈希>-` 前缀。文件内容与 Gitea 相同，按原文件名校验时先去掉前缀。所有附件回下载通过后才切换页面下载表和 `dev.json`。页面同时保留上一批已公布的附件，供刚读取旧清单的客户端下载。
+6. 正式标签创建独立的 `tauri-vX.Y.Z` Release，并更新同一固定入口的 `stable.json` 和 `dev.json`。较早运行的补交不能回退较新的通道。两个 JSON 引用已核验的 GitHub 下载及 Minisign 签名。固定页需要允许更换通道清单；历史按提交发布的 Release、正式标签及原有客户端清单 URL 继续可用。
+
 
 ### 发布版本
 
 | Gitea 触发来源 | 应用版本 | Gitea 制品版本 | GitHub Release |
 | --- | --- | --- | --- |
-| `main` | `X.Y.Z-dev.<Gitea 运行编号>` | `<版本>-dev.<12 位提交哈希>` | `tauri-build-<版本>-dev.<12 位提交哈希>`（预发布） |
+| `main` | `X.Y.Z-dev.<Gitea 运行编号>` | `<版本>-dev.<12 位提交哈希>` | 固定的 `tauri-update-feed`（预发布） |
 | `tauri-vX.Y.Z` 标签 | `X.Y.Z` | `X.Y.Z` | `tauri-vX.Y.Z`（正式版） |
 
 正式发布前，同步更新 `apps/desktop/src-tauri/Cargo.toml` 和 `tauri.conf.json` 的版本，并提交对应的 `Cargo.lock`。在待发布的提交上创建标签并推送到 Gitea。

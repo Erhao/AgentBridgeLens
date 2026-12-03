@@ -4,6 +4,8 @@ Bridge tags (`bridge-vX.Y.Z`) are independent of extension tags (`extension-vX.Y
 
 Release artifacts are built and tested by Gitea Actions, stored in Gitea Generic Registry, then uploaded directly to GitHub Releases. GitHub does not build, test or repack the artifacts; its publication-only workflow uses npm OIDC. Do not build local installation packages unless explicitly requested.
 
+For the desktop control panel, Chrome extension, and native executor channels, see the [release matrix](RELEASING.md) and [downloads](../README.en.md#downloads).
+
 ## Release process
 
 1. Update `packages/bridge/package.json` and `packages/bridge/CHANGELOG.md`, then run `node scripts/release/desktop-version.mjs --write`. Commit the synchronized native metadata; the extension keeps its independent version.

@@ -8,10 +8,11 @@ import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
 import { dirname } from "node:path";
 import { analyzeCommits } from "@semantic-release/commit-analyzer";
 import { prepare, validateVersion } from "./extension.mjs";
-import { releaseRules } from "./extension-rules.mjs";
+import { analyzeCommits as analyzeExtension, generateNotes, releaseRules } from "./extension-rules.mjs";
 import releaseConfiguration from "../../release.config.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -55,6 +56,36 @@ test("desktop and Bridge commits do not release the browser extension", async ()
   const commits=["feat(desktop): add native support","fix(bridge): route native requests","refactor(platforms): share protocol"].map(message=>({message}));
   assert.equal(await analyzeCommits({releaseRules},{cwd:root,logger,commits}),null);
   assert.equal(await analyzeCommits({releaseRules},{cwd:root,logger,commits:[...commits,{message:"fix(extension): correct popup"}]}),"patch");
+});
+
+test("extension versions and notes use the same commits across a mixed release range", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "abl-extension-history-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("config", "user.name", "Release test");
+  git("config", "user.email", "release@example.invalid");
+  async function commit(path, message) {
+    await mkdir(dirname(join(cwd, path)), { recursive: true });
+    await writeFile(join(cwd, path), message);
+    git("add", "--", path);
+    git("-c", "commit.gpgsign=false", "commit", "-qm", message);
+    return { hash: git("rev-parse", "HEAD"), message };
+  }
+  const base = await commit("packages/extension/src/example.ts", "feat: original extension");
+  const desktop = await commit("scripts/release/tauri-desktop.mjs", "feat: desktop packaging only");
+  const ctx = { cwd, logger, options: { repositoryUrl: "https://github.com/Erhao/AgentBridgeLens" },
+    lastRelease: { gitHead: base.hash, gitTag: "extension-v1.0.0" }, commits: [desktop] };
+  assert.equal(await analyzeExtension({}, ctx), null);
+  const extension = await commit("packages/extension/src/example.ts", "fix: correct browser settings");
+  const updater = await commit("scripts/update/update-extension.mjs", "fix: correct updater");
+  ctx.commits = [desktop, extension, updater];
+  assert.equal(await analyzeExtension({}, ctx), "patch");
+  ctx.nextRelease = { version: "1.0.1", gitHead: updater.hash, gitTag: "extension-v1.0.1" };
+  const notes = await generateNotes({}, ctx);
+  assert.match(notes, /correct browser settings/);
+  assert.match(notes, /correct updater/);
+  assert.doesNotMatch(notes, /desktop packaging|original extension/);
 });
 
 // Read local ZIP records to inspect what users actually download.

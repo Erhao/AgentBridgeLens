@@ -15,9 +15,22 @@ Keep your current login and page state. Use MCP to capture screenshots, inspect 
 [![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](packages/extension/src/manifest.json)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20Streamable%20HTTP-6366f1)](packages/bridge/README.md)
 
-[📦 Download](https://github.com/Erhao/AgentBridgeLens/releases/latest) · [🚀 Quick start](#-quick-start) · [🧰 MCP tools](#-mcp-tools) · [📖 User guide (中文)](docs/USAGE.md)
+[📦 Downloads](#downloads) · [🚀 Quick start](#-quick-start) · [🧰 MCP tools](#-mcp-tools) · [📖 User guide (中文)](docs/USAGE.md)
 
 </div>
+
+## Downloads
+
+Browser tools need the Chrome extension and one Bridge. The desktop control panel includes a Rust Bridge. For a command-line client or remote service, use the Node.js MCP Bridge.
+
+| Use | Download or install |
+| --- | --- |
+| Chrome extension (stable) | [Download the extension ZIP](https://github.com/Erhao/AgentBridgeLens/releases/latest) and load its extracted folder in Chrome. For an existing installation, use the [extension updater](https://github.com/Erhao/AgentBridgeLens/releases/latest/download/agentbridgelens-updater.zip). |
+| Desktop control panel | The [desktop downloads page](https://github.com/Erhao/AgentBridgeLens/releases/tag/tauri-update-feed) lists the current preview and stable release status. Choose EXE for Windows x64, DMG for Apple silicon, or DEB / AppImage for Ubuntu x64. |
+| Command line / MCP service (Node.js) | Run `npx -y agentbridgelens@latest`. See [npm](https://www.npmjs.com/package/agentbridgelens) for published versions. |
+| Standalone native executors | See the [native executor and standalone Bridge distributions](docs/releasing/DESKTOP.md) for platform and architecture choices. |
+
+[Stable release history](https://github.com/Erhao/AgentBridgeLens/releases?q=prerelease%3Afalse) · [Release process and tags](docs/RELEASING.md)
 
 ![A real extension annotation marks the button to inspect on a demo page](docs/images/page-inspection.png)
 
@@ -190,10 +203,10 @@ Cards show automatic action descriptions, target scope and locally generated out
 
 Scripts may return `{ activitySummary: "Found 12 records; 3 have no image", ...otherData }` for a readable result (up to 160 characters). Compute this text from actual results and exclude credentials or private data. Common credential assignments are redacted, but this is not a complete privacy filter. Missing summaries fall back to up to six structured facts: counts, boolean flags, known states, capacity and percentages, from objects nested at most three levels deep. Bodies, arbitrary strings, credentials and array entries are not expanded. If no meaningful facts can be extracted, the result line is omitted. No extra model call is made. Existing Bridges can relay this result object; rebuild and reconnect the Bridge to expose the updated authoring guidance to the AI.
 
-The extension and Bridge have independent releases. Use the prebuilt [Bridge 0.5.0 package](https://github.com/Erhao/AgentBridgeLens/releases/tag/bridge-v0.5.0) without building source:
+The extension and Bridge have independent releases. Install the current stable Bridge from npm. Replace `latest` with a version number to pin your installation.
 
 ```bash
-npm install -g https://github.com/Erhao/AgentBridgeLens/releases/download/bridge-v0.5.0/agentbridgelens-0.5.0.tgz
+npm install -g agentbridgelens@latest
 agentbridgelens --version
 ```
 
@@ -258,7 +271,7 @@ Supports environment-variable proxies, macOS manual system proxies and saved exp
 
 ## 🛠️ Run from source
 
-Extension installation packages are built in GitHub Actions and delivered through [GitHub Releases](https://github.com/Erhao/AgentBridgeLens/releases/latest). Build a local installation ZIP only when the user explicitly requests it; see the [release policy (中文)](docs/RELEASING.md). The source build commands below are for development.
+Extension installation packages are built in Gitea Actions and delivered through [GitHub Releases](https://github.com/Erhao/AgentBridgeLens/releases/latest). Build a local installation ZIP only when the user explicitly requests it; see the [release policy (中文)](docs/RELEASING.md). The source build commands below are for development.
 
 The repository uses **pnpm 10.33.3**. The release toolchain runs on Node.js 24; use that version for consistent development tooling.
 

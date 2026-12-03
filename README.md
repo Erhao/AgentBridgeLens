@@ -17,9 +17,24 @@
 [![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](packages/extension/src/manifest.json)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20Streamable%20HTTP-6366f1)](packages/bridge/README.md)
 
-[📦 下载扩展](https://github.com/Erhao/AgentBridgeLens/releases/latest) · [🚀 快速开始](#-快速开始) · [🧰 能力清单](#-mcp-能力清单) · [📖 使用指南](docs/USAGE.md)
+[📦 选择下载](#downloads) · [🚀 快速开始](#-快速开始) · [🧰 能力清单](#-mcp-能力清单) · [📖 使用指南](docs/USAGE.md)
 
 </div>
+
+<a id="downloads"></a>
+
+## 选择下载
+
+使用浏览器工具需要 Chrome 扩展和一个 Bridge。用桌面控制面板连接时，应用内已包含 Rust Bridge。用命令行或远程服务时，选 npm 的 MCP Bridge。
+
+| 用途 | 下载或安装 |
+| --- | --- |
+| Chrome 扩展（稳定版） | [下载扩展 ZIP](https://github.com/Erhao/AgentBridgeLens/releases/latest)，解压后在 Chrome 加载。已有安装可使用[扩展更新工具](https://github.com/Erhao/AgentBridgeLens/releases/latest/download/agentbridgelens-updater.zip)。 |
+| 桌面控制面板 | [桌面下载页](https://github.com/Erhao/AgentBridgeLens/releases/tag/tauri-update-feed)列出当前预览版及正式版发布状态。Windows x64 选 EXE，Mac Apple 芯片选 DMG，Ubuntu x64 选 DEB 或 AppImage。 |
+| 命令行 / MCP 服务（Node.js） | 用 `npx -y agentbridgelens@latest` 启动。已发布版本见 [npm](https://www.npmjs.com/package/agentbridgelens)。 |
+| 单独部署原生执行端 | [原生执行端和独立 Bridge 制品指南](docs/releasing/DESKTOP.md)，按系统与架构选择。 |
+
+[只看正式发布记录](https://github.com/Erhao/AgentBridgeLens/releases?q=prerelease%3Afalse) · [发布流程与版本标签](docs/RELEASING.md)
 
 ![真实扩展在演示页面上标注待检查的按钮](docs/images/page-inspection.png)
 
@@ -36,9 +51,9 @@
 
 适合前端排错、已登录业务页面诊断、跨页面流程检查，以及修改源码后的人工协作验证。需要访问对应源码的修复由 AI 编码客户端完成，扩展负责提供浏览器证据和网页操作能力。
 
-源码新增实验性 [Ubuntu 桌面接入](docs/LINUX-DESKTOP.md)：显式启用后，可通过独立执行端读取原生控件、执行控件动作，并申请桌面画面与键鼠控制。该功能尚未发布，真实 GNOME Wayland 桌面仍需验收；浏览器功能的安装方式保持原样。
+源码新增实验性 [Ubuntu 桌面接入](docs/LINUX-DESKTOP.md)：显式启用后，可通过独立执行端读取原生控件、执行控件动作，并申请桌面画面与键鼠控制。Linux 执行端可从原生制品获取，真实 GNOME Wayland 桌面仍需验收。
 
-源码还支持实验性 [Windows 桌面接入](docs/WINDOWS-DESKTOP.md)：复用桌面工具，使用 UIA、Windows Graphics Capture 和 Win32 输入；控制需要本机批准指定窗口，并提供停止按钮。Windows x64 / ARM64 执行端由 CI 构建，尚未发布及完成真实桌面验收。
+源码还支持实验性 [Windows 桌面接入](docs/WINDOWS-DESKTOP.md)：复用桌面工具，使用 UIA、Windows Graphics Capture 和 Win32 输入；控制需要本机批准指定窗口，并提供停止按钮。Windows x64 / ARM64 执行端由 Gitea 交叉编译并提供下载，真实桌面交互仍需验收。
 
 ## 👀 先看看怎么用
 
@@ -196,10 +211,10 @@ AI 可以先用 `get_dom_snapshot` 或 `get_accessibility_tree` 找到按钮，�
 
 脚本可以返回 `{ activitySummary: "找到 12 条记录，其中 3 条缺少图片", ...其他数据 }`，让悬浮窗直接显示易懂的结果说明（最多 160 字）。摘要应由脚本根据实际结果生成，不能包含凭证或隐私信息；常见凭证赋值会被遮盖，但这并不等于完整的隐私过滤。没有摘要时，扩展会从返回对象中提取最多 6 项数量、布尔标志、已知状态、容量和百分比，支持最多 3 层嵌套；完整文本、响应正文、凭证字段和数组条目不会被展开。无法提取有效信息时省略「结果」一行。这不需要额外调用模型，旧 Bridge 也能透传这种返回对象；更新 Bridge 并重连 MCP 后，AI 才能看到新增的结果摘要编写提示。
 
-扩展和 Bridge 分别发版。Bridge 正式安装包与升级说明见 [Bridge 0.5.0](https://github.com/Erhao/AgentBridgeLens/releases/tag/bridge-v0.5.0)，可直接安装，无需克隆源码或本地构建。更新后保留原 Host / Port / Token，重启 Bridge 并重新连接 MCP，让 AI 获取最新工具说明。npm 发布状态以 npm registry 为准，GitHub 安装包不依赖 npm 发布权限。
+扩展和 Bridge 各自发版。全局安装 npm 上的最新正式 Bridge 后，保留原 Host / Port / Token，重启 Bridge 并重新连接 MCP。需要指定版本时，可将 `latest` 换为相应版本号。
 
 ```bash
-npm install -g https://github.com/Erhao/AgentBridgeLens/releases/download/bridge-v0.5.0/agentbridgelens-0.5.0.tgz
+npm install -g agentbridgelens@latest
 agentbridgelens --version
 ```
 

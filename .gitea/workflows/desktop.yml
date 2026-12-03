@@ -1,11 +1,15 @@
-name: Gitea desktop build and GitHub delivery
+name: Native executors · verify and archive (publish on desktop tag)
 on:
   push:
     branches: [main]
     tags: ["desktop-v*"]
     paths:
       - 'platforms/**'
-      - 'packages/**'
+      - 'packages/bridge/**'
+      - 'packages/browser-adapter/**'
+      - 'packages/desktop/**'
+      - 'packages/protocol/**'
+      - 'packages/runtime/**'
       - 'scripts/build/**'
       - 'scripts/test/**'
       - 'scripts/update/**'
@@ -108,6 +112,7 @@ jobs:
           GITEA_PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
         run: node scripts/release/packages.mjs
       - name: Upload the verified Gitea files directly to GitHub Releases
+        if: startsWith(gitea.ref, 'refs/tags/desktop-v')
         env:
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           GITEA_REF: ${{ gitea.ref }}

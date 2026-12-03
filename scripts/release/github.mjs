@@ -5,6 +5,25 @@ import { pathToFileURL } from "node:url";
 
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 
+function downloadNotes(repository, tag, manifest, isBridge) {
+  const download = (file) => `https://github.com/${repository}/releases/download/${tag}/${file}`;
+  const archive = `agentbridgelens-${isBridge ? "" : "bridge-"}${manifest.bridgeVersion}.tgz`;
+  const sections = [];
+  if (manifest.files.some(({ name }) => name === archive)) {
+    sections.push(isBridge
+      ? `Install this verified MCP Bridge tarball:\n\n\`\`\`sh\nnpm install -g ${download(archive)}\n\`\`\`\n\n[npm distribution](https://www.npmjs.com/package/agentbridgelens) is published separately via OIDC.`
+      : `[Standalone Node.js Bridge](${download(archive)})`);
+  }
+  if (!isBridge) {
+    for (const { name, platform, architecture } of manifest.nativePackages ?? []) {
+      sections.push(`- [${platform} · ${architecture}](${download(name)})`);
+    }
+  }
+  return [...sections, `Built by Gitea from \`${manifest.source.commit}\`. Windows executors were cross-compiled; Windows GUI acceptance was not run.`,
+    `[Checksums](${download("SHA256SUMS")}) · [Build manifest](${download("BUILD-MANIFEST.json")}) · [All downloads](https://github.com/${repository}#downloads)`,
+  ].join("\n\n");
+}
+
 /** Publish the exact, already-verified Gitea output. Never build or overwrite. */
 export async function publishGitHub({ repository, token, sha, ref, artifactsDir, apiUrl = "https://api.github.com" }) {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) || !/^[a-f0-9]{40}$/.test(sha) || !token)
@@ -18,6 +37,7 @@ export async function publishGitHub({ repository, token, sha, ref, artifactsDir,
       manifest.version !== (stable ? manifest.bridgeVersion : `${manifest.bridgeVersion}-dev.${sha.slice(0, 12)}`))
     throw new Error("GitHub release version must match the Gitea ref and commit.");
   const tag = stable ? ref.slice("refs/tags/".length) : `desktop-build-${manifest.version}`;
+  const isBridge = ref === `refs/tags/bridge-v${manifest.bridgeVersion}`;
   const payloads = new Map();
   for (const file of manifest.files) {
     if (!/^[A-Za-z0-9_.-]+$/.test(file.name) || payloads.has(file.name) || ["BUILD-MANIFEST.json", "SHA256SUMS"].includes(file.name))
@@ -59,8 +79,9 @@ export async function publishGitHub({ repository, token, sha, ref, artifactsDir,
 
   let release = await request(`${base}/releases/tags/${encodeURIComponent(tag)}`, { allow404: true });
   if (!release) release = await request(`${base}/releases`, { method: "POST", body: {
-    tag_name: tag, target_commitish: sha, name: stable ? tag : `Desktop build ${manifest.version}`,
-    body: `Built and verified by Gitea from commit ${sha}.\n\nComponent version: ${manifest.bridgeVersion}.\nWindows executors were cross-compiled; Windows GUI acceptance was not run.\nChecksums and platform details: BUILD-MANIFEST.json and SHA256SUMS.`,
+    tag_name: tag, target_commitish: sha,
+    name: isBridge ? `MCP Bridge ${manifest.bridgeVersion}` : `Native executors ${manifest.version}${stable ? "" : " (preview)"}`,
+    body: downloadNotes(repository, tag, manifest, isBridge),
     draft: true, prerelease: !stable, make_latest: "false",
   } });
   const existing = new Map(release.assets.map((asset) => [asset.name, asset]));
@@ -82,7 +103,7 @@ export async function publishGitHub({ repository, token, sha, ref, artifactsDir,
   }
   if (release.draft) release = await request(`${base}/releases/${release.id}`, { method: "PATCH", body: { draft: false, prerelease: !stable, make_latest: "false" } });
   console.log(`Published verified Gitea build: ${release.html_url}`);
-  if (ref === `refs/tags/bridge-v${manifest.bridgeVersion}`) {
+  if (isBridge) {
     await request(`${base}/dispatches`, { method: "POST", body: {
       event_type: "gitea-bridge-published", client_payload: { tag, sha },
     } });

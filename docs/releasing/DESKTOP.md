@@ -1,4 +1,6 @@
-# 桌面制品构建与发布
+# 原生执行端和独立 Node.js Bridge
+
+这里提供 macOS、Windows、Linux 的原生执行端和带依赖的 Node.js Bridge。要安装带托盘和控制面板的应用，请打开[桌面应用下载页](https://github.com/Erhao/AgentBridgeLens/releases/tag/tauri-update-feed)。原生执行端正式版本使用 `desktop-vX.Y.Z` 标签。[正式发布记录](https://github.com/Erhao/AgentBridgeLens/releases?q=prerelease%3Afalse) · [可下载的 0.6.0 原生执行端历史预览](https://github.com/Erhao/AgentBridgeLens/releases/tag/desktop-build-0.6.0-dev.1d18c5412235)
 
 源码主仓为 `Erhao/AgentBridgeLens`，Gitea 的 `xinyu/AgentBridgeLens` 同步相同提交，供内网原生运行器执行构建和 Generic Registry 发布。Mac 不再有独立开发分支或第二份 Node Bridge。
 
@@ -11,17 +13,17 @@
 
 ## 构建和交付
 
-所有构建和发布工作在 Gitea Actions 执行，GitHub 仅保存源码和 Releases，不运行 CI/CD。旧 GitHub workflow 保存在 `docs/releasing/legacy-github/` 供查阅，不会执行。
+所有构建和发布工作在 Gitea Actions 执行，GitHub 接收已验证制品，并通过独立的 OIDC 工作流交付 Bridge npm 包。旧 GitHub workflow 保存在 `docs/releasing/legacy-github/` 供查阅，不会执行。
 
-`.gitea/workflows/desktop.yml` 在 main 推送后自动运行。Linux 运行器执行类型检查、Bridge/协议/发布/updater 测试和隔离的 GTK/D-Bus 测试，交叉编译并验证 Windows x64/ARM64 PE 架构。Mac 运行器接收同次运行的原生制品，编译 Mac 应用并验证实际 MCP 连接，打包包含 Windows 执行端、Linux 脚本和生产 Node 依赖的 Bridge，再在工作区外测试该压缩包。
+`.gitea/workflows/desktop.yml` 在原生执行端、Node.js Bridge 或其共享构建输入发生变化的 main 推送后自动运行。Linux 运行器执行类型检查、Bridge/协议/发布/updater 测试和隔离的 GTK/D-Bus 测试，交叉编译并验证 Windows x64/ARM64 PE 架构。Mac 运行器接收同次运行的原生制品，编译 Mac 应用并验证实际 MCP 连接，打包包含 Windows 执行端、Linux 脚本和生产 Node 依赖的 Bridge，再在工作区外测试该压缩包。
 
 Windows 交叉编译和 PE 校验不等于 Windows 真机 GUI 验收，发布说明会明确这一限制。原生 Windows 运行器离线时不假报通过。
 
-通过全部检查后，先上传并回下载验证 Gitea Generic 制品，再直接上传完全相同的字节到 GitHub Releases。每次成功的 main 构建创建 `desktop-build-<版本>-dev.<提交短哈希>` 预发布；更新的 main 构建会取消尚未完成的旧构建，正式标签构建不互相取消。`desktop-vX.Y.Z` 标签创建正式桌面 Release。桌面 Release 设置 `make_latest=false`，保留 Chrome updater 对最新正式扩展的发现。
+通过全部检查后，先把制品写入 Gitea Generic Registry 并回下载验证。`main` 的日常构建在此完成；`desktop-vX.Y.Z` 才会自动把同一批字节交付 GitHub 正式 Release。原生执行端 Release 设置 `make_latest=false`。
 
 GitHub 上传先建立草稿，全部附件回下载 SHA256 校验通过后才公开；重试只接受相同字节，禁止覆盖已发布的不同制品。Gitea Secret `GH_RELEASE_TOKEN` 提供 GitHub 目标仓库的 Contents 写权限；不依赖 GitHub Actions token 或执行 GitHub workflow。
 
-若构建和 Gitea 入库成功、GitHub 上传因权限或网络失败，修复凭据后运行 `deliver-retained.yml`，填写已有制品库版本和清单中的完整提交号。该流程下载原始制品、逐个核对 SHA256，再上传 GitHub；不重新编译或覆盖已有 Gitea 制品。
+如需恢复标签交付，或显式对外提供某个已归档的 main 构建，可运行 `deliver-retained.yml`，填写已有制品库版本和清单中的完整提交号。该流程下载原始制品、逐个核对 SHA256，再上传 GitHub。手动交付开发归档时使用原有 `desktop-build-<版本>-dev.<短哈希>` 预发布标签。
 
 ## Gitea 制品库
 

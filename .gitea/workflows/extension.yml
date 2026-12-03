@@ -64,6 +64,11 @@ jobs:
       - name: Publish the extension from Gitea directly to GitHub
         env:
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          GITEA_SERVER_URL: ${{ gitea.server_url }}
+          GITEA_REPOSITORY: ${{ gitea.repository }}
+          GITEA_REF: ${{ gitea.ref }}
+          GITEA_SHA: ${{ gitea.sha }}
+          GITEA_PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
           GITHUB_API_URL: https://api.github.com
           GITHUB_SERVER_URL: https://github.com
           GITHUB_URL: https://github.com

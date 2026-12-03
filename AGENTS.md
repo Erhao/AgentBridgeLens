@@ -2,11 +2,12 @@
 
 ## 发布与插件安装包
 
-- 默认通过 Gitea Actions 构建和校验；构建完成后自动将同一份制品直接上传 GitHub Releases，GitHub 仅接收已验证制品并通过 OIDC 发布 npm，不在 GitHub 构建、测试或重新打包。用户说“发版”“发布”“给安装包”时，按此流程执行。
+- 默认通过 Gitea Actions 构建和校验；达到对应组件的发布条件后将同一份制品直接上传 GitHub Releases，GitHub 仅接收已验证制品并通过 OIDC 发布 npm，不在 GitHub 构建、测试或重新打包。用户说“发版”“发布”“给安装包”时，按此流程执行。
 - 除非用户专门要求本地构建插件安装包，否则不要在本地运行 `pnpm zip`、插件打包脚本或正式发布构建，也不要把本地 ZIP 作为交付物。类型检查和单元测试可正常执行；浏览器验证需要扩展产物时，优先使用对应提交的 Gitea Actions 构建制品。
 - 提交前同步远端，保留主分支已有功能；推送后跟踪 Gitea Actions，确认 Gitea 制品、GitHub Release、版本和附件均已生成，再向用户提供 GitHub 下载链接。
 - 扩展和 Bridge 分别发版。改动涉及 AI 工具入口时，同时检查是否需要更新 Bridge；不要以扩展发布成功代替 Bridge 或 npm 发布成功。
-- **Tauri 纯 Rust 桌面端（`apps/desktop/`）**：将改动提交并推送到 Gitea 的 `main`，由 [Tauri 工作流](.gitea/workflows/tauri-desktop.yml) 构建和测试 Windows、macOS、Ubuntu 三端。工作流按需启停 M5-PLUS 的 Windows VM，先将安装包、`BUILD-MANIFEST.json` 和 `SHA256SUMS` 上传至 Gitea Generic 制品库 `agentbridgelens-tauri`，回下载校验后交付 GitHub Releases。`main` 生成预发布 `tauri-build-<版本>-dev.<短哈希>`，`tauri-vX.Y.Z` 标签生成正式版，均使用 `--latest=false`。推送后跟踪 Gitea Actions，确认三端制品、GitHub Release 和 Windows VM 清理状态，再向用户提供下载链接。详见 [Tauri 桌面端文档](docs/TAURI-DESKTOP.md)。
+- **Tauri 纯 Rust 桌面端（`apps/desktop/`）**：将改动提交并推送到 Gitea 的 `main`，由 [Tauri 工作流](.gitea/workflows/tauri-desktop.yml) 构建和测试 Windows、macOS、Ubuntu 三端。工作流按需启停 M5-PLUS 的 Windows VM，先将安装包、`BUILD-MANIFEST.json` 和 `SHA256SUMS` 上传至 Gitea Generic 制品库 `agentbridgelens-tauri`，回下载校验后交付 GitHub Releases。`main` 构建按提交归档到 Gitea，并更新唯一的 GitHub 桌面预览页 `tauri-update-feed`。保留现有 `dev.json` / `stable.json` 地址和历史下载。`tauri-vX.Y.Z` 标签生成独立正式版，两者均使用 `make_latest=false`。推送后跟踪 Gitea Actions，确认三端制品、GitHub Release 和 Windows VM 清理状态，再向用户提供下载链接。详见 [Tauri 桌面端文档](docs/TAURI-DESKTOP.md)。
+- Node.js 原生执行端的日常 `main` 构建只自动归档到 Gitea，`desktop-vX.Y.Z` 标签自动交付 GitHub。GitHub Latest 专供 Chrome 扩展，npm 交付单独核对。
 - 具体流程见 [扩展发布文档](docs/RELEASING.md) 与 [Bridge 发布文档](docs/BRIDGE-RELEASE.md)。
 
 ## 跨平台代码边界

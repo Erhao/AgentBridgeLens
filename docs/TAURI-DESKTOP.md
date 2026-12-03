@@ -6,7 +6,7 @@
 
 GitHub 提供带 `tauri-vX.Y.Z` 标签的[桌面正式版](https://github.com/Erhao/AgentBridgeLens/releases?q=tauri-v)。首次正式发布前，登录 [Gitea 软件包页面](https://gitea.xinyu1997.tech/xinyu/AgentBridgeLens/packages)，选择 `agentbridgelens-tauri` 下需要的提交归档。Windows x64 推荐 EXE，集中部署可选 MSI；macOS 目前提供 Apple 芯片 DMG；Ubuntu x64 提供 DEB 与支持自动更新的 AppImage。
 
-旧 Tauri 预览版和旧 macOS 个人版内置的 GitHub 更新入口已下架。原安装仍可使用。升级到新 Tauri 客户端时，请从上述入口手动安装一次。旧 macOS 个人版的历史 DMG 在 Gitea 的 `agentbridgelens` 包中，版本为 `macos-0.5.1`。
+旧 Tauri 预览版和旧 macOS 个人版内置的 GitHub 更新入口已下架。原安装仍可使用。升级到新 Tauri 客户端时，请手动安装一次桌面正式版，或选择支持新更新地址的 Gitea 构建。查找兼容的预览包时，先在 `agentbridgelens-tauri-dev` 中选择最新的应用版本，再按其 `updater.json` 中的提交归档地址下载对应安装包。同一归档中的 `BUILD-MANIFEST.json` 列出所有安装文件。旧 macOS 个人版的历史 DMG 在 Gitea 的 `agentbridgelens` 包中，版本为 `macos-0.5.1`。
 
 ## 本地开发
 

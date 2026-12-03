@@ -54,14 +54,15 @@ class AccessibilityIntegration(unittest.TestCase):
         send("caps", "desktop_get_capabilities", {})
         caps = replies.get(timeout=10)["result"]
         session = {"sessionId": caps["sessionId"]}
-        windows = []
+        window = None
         for _ in range(30):
             send("windows", "desktop_list_windows", session)
             windows = replies.get(timeout=5)["result"]["windows"]
-            if windows:
+            window = next((item for item in windows if item["name"] == f"AgentBridgeLens desktop integration {fixture.pid}"), None)
+            if window:
                 break
             time.sleep(0.1)
-        window = next(item for item in windows if item["name"] == "AgentBridgeLens desktop integration")
+        self.assertIsNotNone(window, "AT-SPI did not discover the fixture window")
         args = {**session, "windowId": window["windowId"]}
         send("wait", "desktop_wait_for", {**args, "name": "This label will never exist", "timeoutMs": 30_000})
         send("queued", "desktop_observe", args)
@@ -93,15 +94,22 @@ class AccessibilityIntegration(unittest.TestCase):
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             windows = agent.a11y.list_windows({}, Context())["windows"]
-            window = next((item for item in windows if item["name"] == "AgentBridgeLens desktop integration"), None)
+            window = next((item for item in windows if item["name"] == f"AgentBridgeLens desktop integration {child.pid}"), None)
             if window:
                 break
             time.sleep(0.1)
         self.assertIsNotNone(window, "AT-SPI did not discover the GTK window")
         args = {"sessionId": agent.session_id, "windowId": window["windowId"], "includeText": True}
-        snapshot = agent.dispatch("desktop_observe", args, Context())
-        nodes = snapshot["nodes"]
-        self.assertNotIn("secret-value-must-not-appear", str(snapshot))
+        # AT-SPI can announce the frame before its children are discoverable.
+        while True:
+            snapshot = agent.dispatch("desktop_observe", args, Context())
+            nodes = snapshot["nodes"]
+            self.assertNotIn("secret-value-must-not-appear", str(snapshot))
+            missing = {"Message", "Password", "Apply"} - {node["name"] for node in nodes}
+            if not missing:
+                break
+            self.assertLess(time.monotonic(), deadline, f"GTK controls still missing: {missing}")
+            time.sleep(0.1)
         self.assertTrue(next(node for node in nodes if node["name"] == "Password")["protected"])
         entry = next(node for node in nodes if node["name"] == "Message")
         result = agent.dispatch("desktop_act", {"sessionId": agent.session_id, "snapshotId": snapshot["snapshotId"],

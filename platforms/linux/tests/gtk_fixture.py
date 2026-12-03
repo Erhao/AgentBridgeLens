@@ -1,9 +1,10 @@
 """Real GTK application used only in an isolated Xvfb / session-bus test."""
 import gi
+import os
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib
 
-window = Gtk.Window(title="AgentBridgeLens desktop integration")
+window = Gtk.Window(title=f"AgentBridgeLens desktop integration {os.getpid()}")
 window.connect("destroy", Gtk.main_quit)
 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
 entry = Gtk.Entry()

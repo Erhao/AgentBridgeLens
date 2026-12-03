@@ -13,6 +13,12 @@ Windows、macOS 和 Linux 是同一桌面版本的附件。历史 `tauri-build-*
 
 预览和稳定版分开提供入口的做法可参见 [VS Code 的安装与 Insiders 通道](https://code.visualstudio.com/docs/getstarted/overview)。Gitea 按包名和版本留存文件，GitHub 的版本页在草稿内收齐附件后公开。[Gitea Generic Registry](https://docs.gitea.com/usage/packages/generic/) · [GitHub 发布草稿](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
 
+### 如何验收一次交付
+
+- 扩展按 `extension-vX.Y.Z` 核对 ZIP 内的 manifest 版本、Generic 包、GitHub 附件及 Latest。仅文档或其他组件有改动时，发布作业应报告没有需要发布的扩展提交。
+- Tauri 按完整提交号核对 Gitea 构建清单。再从固定桌面页点开对应平台下载，核对 `dev.json` 或 `stable.json` 中的版本、下载 URL、签名以及 Windows VM 清理任务。首个正式版发布前只有 Dev 清单。
+- Node.js Bridge 分别核对 GitHub 的 TGZ、GitHub OIDC 作业和 npm registry 中同版本的完整性摘要。原生执行端的普通 main 构建则以 Gitea 归档及回下载校验成功为完成条件。
+
 ## 默认交付约定
 
 按用户要求，本项目通过 Gitea Actions 构建和校验，完成后直接上传 GitHub Releases 发版和交付插件安装包；GitHub 不构建或重新打包；Bridge npm 的最终发布由 GitHub OIDC 工作流完成。只有用户专门要求本地构建安装包时，才在本地运行 `pnpm zip` 或插件打包脚本；不要默认生成本地 ZIP，也不要把本地打包当作发版完成。类型检查和单元测试可在本地执行；浏览器验证所需扩展产物优先下载对应提交的 Actions 构建制品。

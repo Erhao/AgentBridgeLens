@@ -68,4 +68,6 @@ git push gitea tauri-v0.6.0
 
 GitHub Release 提供 Windows MSI 和 NSIS（`.exe`）、macOS DMG、Ubuntu DEB 和 AppImage，以及构建清单与校验文件。所有 Tauri Release 都使用 `--latest=false`，Chrome 扩展更新器可以继续使用原有的 Latest Release。
 
+若三端构建已经成功、仅 GitHub 交付失败，在 Gitea 原运行中重跑失败的 `publish` 作业，以复用同一运行编号、签名和构建附件。发布器先核对 Gitea 原件和已上传的 GitHub 文件，再补齐缺少的附件。若报不可变制品冲突，按清单中的完整提交和 SHA256 排查。重新发起一次 main 构建会分配新的应用运行编号，而相同提交仍对应同一 Gitea 归档。
+
 推送后在 Gitea Actions 确认三端构建、制品入库、GitHub Release 附件与 Windows 清理状态。若强制取消导致 Gitea 跳过清理任务，先确认没有 Tauri Windows 构建在排队或运行，再在 M5-PLUS 上检查 `ci/tauri-runs`，清除已取消运行的标记。确认 VM 没有被人工保留后，通过 `windows-vm stop` 关机，该命令会保护仍在排队或运行的 TypeNoMor 任务。

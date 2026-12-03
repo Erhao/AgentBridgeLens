@@ -16,5 +16,5 @@
 - 原生源码在 `platforms/{macos,windows,linux}`，不要将源文件重新放进 Bridge 的产物目录。`packages/bridge/linux-agent` 与 `windows-agent` 为构建或发布暂存目录。
 - 内部 workspace 包保持 private，Bridge 构建必须内联它们；发布前在工作区外测试实际安装包。
 - 安装包、Bridge 压缩包、构建清单和校验文件进入 Gitea Generic 制品库；Actions 附件用作构建记录。Bridge npm 与扩展的版本和发布流程保持独立；构建与 GitHub 交付均由 Gitea 执行。
-- Gitea 每组桌面制品必须包含半自动扩展 updater（含 Windows / macOS / Linux 启动入口）及其 SHA256。各平台桌面安装包与 Bridge 统一使用 `packages/bridge/package.json` 的版本；改版后运行 `node scripts/release/desktop-version.mjs --write` 同步原生版本，构建和上传前检查一致性。Chrome 扩展继续独立发版。
+- `platforms/` 原生执行端与 Node.js Bridge 统一使用 `packages/bridge/package.json` 的版本。改版后运行 `node scripts/release/desktop-version.mjs --write` 同步原生版本。每组原生制品包含半自动扩展 updater（Windows / macOS / Linux 入口）及 SHA256。`apps/desktop/` 的 Tauri 应用单独核对 `Cargo.toml` 与 `tauri.conf.json` 的版本，使用签名的桌面更新包。Chrome 扩展由 semantic-release 独立定版。
 - 平台接口不支持的操作明确返回能力错误。原生权限、焦点和引用检查必须留在执行端，不能只依赖 Node 层。

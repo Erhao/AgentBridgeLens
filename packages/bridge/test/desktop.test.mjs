@@ -7,6 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 
 const entry = process.env.ABL_BRIDGE_ENTRY || fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const fixture = fileURLToPath(new URL("./fixtures/desktop-worker.py", import.meta.url));
@@ -86,10 +87,17 @@ test("HTTP clients share one executor; a second client can cancel a pending call
     BRIDGELENS_TRANSPORT: "http", BRIDGELENS_PORT: await port(), BRIDGELENS_HTTP_PORT: httpPort },
     stdio: ["ignore", "ignore", "pipe"] });
   t.after(() => child.kill("SIGKILL"));
-  await new Promise((resolve, reject) => {
-    child.stderr.on("data", (chunk) => { if (String(chunk).includes("MCP Streamable HTTP listening")) resolve(); });
-    child.once("exit", (code) => reject(new Error(`Bridge exited ${code}`)));
-  });
+  const logs = createInterface({ input: child.stderr });
+  t.after(() => logs.close());
+  const lines = logs[Symbol.asyncIterator]();
+  async function waitForLog(message, count = 1) {
+    while (count > 0) {
+      const { value, done } = await lines.next();
+      assert.ok(!done, `Bridge exited before logging ${message}`);
+      if (value.includes(message)) count--;
+    }
+  }
+  await waitForLog("MCP Streamable HTTP listening");
   const clients = await Promise.all([1, 2].map(async () => {
     const client = new Client({ name: "desktop-http", version: "1" });
     t.after(() => client.close());
@@ -99,7 +107,7 @@ test("HTTP clients share one executor; a second client can cancel a pending call
   const caps = await Promise.all(clients.map((client) => client.callTool({ name: "desktop_get_capabilities", arguments: {} }).then(parse)));
   assert.equal(caps[0].sessionId, caps[1].sessionId);
   const pending = clients[0].callTool({ name: "desktop_wait_for", arguments: { sessionId: caps[0].sessionId, windowId: "w", name: "future" } });
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await waitForLog("fixture waiting: future");
   assert.equal(parse(await clients[1].callTool({ name: "desktop_stop", arguments: {} })).stopped, true);
   const stopped = await pending;
   assert.equal(stopped.isError, true);
@@ -108,7 +116,7 @@ test("HTTP clients share one executor; a second client can cancel a pending call
   const saturated = Array.from({ length: 32 }, () => clients[0].callTool({
     name: "desktop_wait_for", arguments: { sessionId: caps[0].sessionId, windowId: "w", name: "never" },
   }));
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  await waitForLog("fixture waiting: never", saturated.length);
   const full = await clients[1].callTool({ name: "desktop_get_capabilities", arguments: {} });
   assert.equal(full.isError, true);
   assert.match(full.content[0].text, /queue is full/);

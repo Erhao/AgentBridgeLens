@@ -28,6 +28,7 @@ for line in sys.stdin:
         cancel = threading.Event()
         reply(request, {"stopped": True})
     elif tool == "desktop_wait_for":
+        print(f"fixture waiting: {params['name']}", file=sys.stderr, flush=True)
         threading.Thread(target=wait, args=(request, cancel), daemon=True).start()
     elif params.get("target") == "crash":
         os._exit(7)

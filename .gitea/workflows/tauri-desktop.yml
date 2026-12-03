@@ -1,4 +1,4 @@
-name: Desktop app · preview and stable releases
+name: Desktop app · Gitea builds and official GitHub releases
 
 on:
   push:
@@ -17,6 +17,7 @@ env:
   HTTP_PROXY: http://10.0.0.246:7897
   NO_PROXY: localhost,127.0.0.1,10.0.0.246,172.30.96.1
   TAURI_CLI_VERSION: 2.13.0
+  TAURI_GITEA_PUBLIC_URL: https://gitea.xinyu1997.tech
   TAURI_CLI_RELEASE: https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.0
   WINDOWS_VM_DIR: /home/xinyu/.local/share/typenomor-windows
 
@@ -322,7 +323,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     concurrency:
-      group: tauri-desktop-update-feed
+      group: tauri-desktop-publish
       cancel-in-progress: false
     needs: [version, build-ubuntu, build-macos, build-windows]
     timeout-minutes: 30
@@ -343,7 +344,7 @@ jobs:
         with:
           name: tauri-windows-${{ gitea.sha }}
           path: artifacts
-      - name: Publish and verify Gitea and GitHub assets
+      - name: Archive and verify in Gitea, deliver only an official tag to GitHub
         env:
           GITEA_SERVER_URL: ${{ gitea.server_url }}
           GITEA_REPOSITORY: ${{ gitea.repository }}
@@ -352,6 +353,6 @@ jobs:
           TAURI_BUILD_VERSION: ${{ needs.version.outputs.build_version }}
           GITEA_RUN_NUMBER: ${{ gitea.run_number }}
           GITEA_PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ startsWith(gitea.ref, 'refs/tags/tauri-v') && secrets.GH_RELEASE_TOKEN || '' }}
           NODE_USE_ENV_PROXY: '1'
         run: node scripts/release/tauri-desktop.mjs artifacts

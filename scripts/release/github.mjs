@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, lstat } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { validateDesktopVersion } from "./desktop-version.mjs";
 
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 
@@ -32,12 +33,11 @@ export async function publishGitHub({ repository, token, sha, ref, artifactsDir,
   const manifest = JSON.parse(manifestBytes);
   if (manifest.source?.commit !== sha || !Array.isArray(manifest.files) || !manifest.files.length)
     throw new Error("Release manifest must identify this exact Gitea commit.");
-  const stable = ref === `refs/tags/desktop-v${manifest.bridgeVersion}` || ref === `refs/tags/bridge-v${manifest.bridgeVersion}`;
-  if ((!stable && ref !== "refs/heads/main") ||
-      manifest.version !== (stable ? manifest.bridgeVersion : `${manifest.bridgeVersion}-dev.${sha.slice(0, 12)}`))
-    throw new Error("GitHub release version must match the Gitea ref and commit.");
-  const tag = stable ? ref.slice("refs/tags/".length) : `desktop-build-${manifest.version}`;
-  const isBridge = ref === `refs/tags/bridge-v${manifest.bridgeVersion}`;
+  const version = validateDesktopVersion(manifest.bridgeVersion);
+  const isBridge = ref === `refs/tags/bridge-v${version}`;
+  if (manifest.version !== version || (!isBridge && ref !== `refs/tags/desktop-v${version}`))
+    throw new Error("GitHub delivery requires a stable Gitea package and its matching version tag.");
+  const tag = ref.slice("refs/tags/".length);
   const payloads = new Map();
   for (const file of manifest.files) {
     if (!/^[A-Za-z0-9_.-]+$/.test(file.name) || payloads.has(file.name) || ["BUILD-MANIFEST.json", "SHA256SUMS"].includes(file.name))
@@ -78,12 +78,19 @@ export async function publishGitHub({ repository, token, sha, ref, artifactsDir,
   } else await request(`${base}/git/refs`, { method: "POST", body: { ref: `refs/tags/${tag}`, sha } });
 
   let release = await request(`${base}/releases/tags/${encodeURIComponent(tag)}`, { allow404: true });
+  // A partially uploaded draft may only be visible through the releases collection.
+  for (let page = 1; !release; page++) {
+    const batch = await request(`${base}/releases?per_page=100&page=${page}`);
+    release = batch.find((candidate) => candidate.tag_name === tag);
+    if (batch.length < 100) break;
+  }
   if (!release) release = await request(`${base}/releases`, { method: "POST", body: {
     tag_name: tag, target_commitish: sha,
-    name: isBridge ? `MCP Bridge ${manifest.bridgeVersion}` : `Native executors ${manifest.version}${stable ? "" : " (preview)"}`,
+    name: isBridge ? `MCP Bridge ${version}` : `Native executors ${version}`,
     body: downloadNotes(repository, tag, manifest, isBridge),
-    draft: true, prerelease: !stable, make_latest: "false",
+    draft: true, prerelease: false, make_latest: "false",
   } });
+  if (release.prerelease) throw new Error(`Expected a formal GitHub release for ${tag}.`);
   const existing = new Map(release.assets.map((asset) => [asset.name, asset]));
   // Verify every existing asset before adding anything, so a retry cannot
   // silently replace an earlier release with a different build.
@@ -101,7 +108,7 @@ export async function publishGitHub({ repository, token, sha, ref, artifactsDir,
     if (digest(downloaded) !== digest(bytes)) throw new Error(`GitHub download checksum mismatch: ${name}`);
     console.log(`Verified GitHub asset: ${name}`);
   }
-  if (release.draft) release = await request(`${base}/releases/${release.id}`, { method: "PATCH", body: { draft: false, prerelease: !stable, make_latest: "false" } });
+  if (release.draft) release = await request(`${base}/releases/${release.id}`, { method: "PATCH", body: { draft: false, prerelease: false, make_latest: "false" } });
   console.log(`Published verified Gitea build: ${release.html_url}`);
   if (isBridge) {
     await request(`${base}/dispatches`, { method: "POST", body: {

@@ -4,14 +4,13 @@ use std::{
 };
 
 use agentbridgelens_desktop::bridge::{
-    updater::{feed_url, should_update},
+    updater::{expected_download, feed_url, index_url, latest_on_page, should_update},
     UpdateChannel,
 };
 use serde::Serialize;
 use tauri::{menu::MenuItem, AppHandle, Emitter, Manager, Wry};
-use tauri_plugin_updater::{Error, Update, UpdaterExt};
+use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
-use url::Url;
 
 use crate::commands::ControlPanel;
 
@@ -87,16 +86,80 @@ impl UpdateStatus {
     }
 }
 
-async fn find_update(app: &AppHandle, channel: UpdateChannel) -> Result<Option<Update>, Error> {
-    app.updater_builder()
-        .endpoints(vec![Url::parse(feed_url(channel))?])?
+enum Lookup {
+    Available(Box<Update>),
+    UpToDate,
+    Unavailable(&'static str),
+}
+
+async fn find_update(
+    app: &AppHandle,
+    channel: UpdateChannel,
+) -> Result<Lookup, Box<dyn std::error::Error + Send + Sync>> {
+    let mut headers = reqwest::header::HeaderMap::new();
+    if channel == UpdateChannel::Dev {
+        let Some(token) = std::env::var("ABL_GITEA_PACKAGES_TOKEN")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+        else {
+            return Ok(Lookup::Unavailable("Dev builds are on Gitea. Install one from the signed-in package registry, or set ABL_GITEA_PACKAGES_TOKEN for automatic Dev updates."));
+        };
+        let mut value = reqwest::header::HeaderValue::from_str(&format!("token {token}"))?;
+        value.set_sensitive(true);
+        headers.insert(reqwest::header::AUTHORIZATION, value);
+    }
+    let client = reqwest::Client::builder()
+        .user_agent("AgentBridgeLens-Desktop")
+        .timeout(CHECK_TIMEOUT)
+        .build()?;
+    let mut latest = None;
+    for page in 1.. {
+        let response = client
+            .get(index_url(channel, page))
+            .headers(headers.clone())
+            .send()
+            .await?
+            .error_for_status()?;
+        // Use the service's pagination signal, but construct each URL locally.
+        let more = response
+            .headers()
+            .get(reqwest::header::LINK)
+            .and_then(|h| h.to_str().ok())
+            .is_some_and(|links| links.contains("rel=\"next\""));
+        latest = latest.max(latest_on_page(channel, &response.bytes().await?)?);
+        if !more {
+            break;
+        }
+    }
+    let Some(version) = latest else {
+        return Ok(Lookup::Unavailable(match channel {
+            UpdateChannel::Stable => "The first stable desktop release is not available yet.",
+            UpdateChannel::Dev => "No verified development build is available on Gitea yet.",
+        }));
+    };
+    if !should_update(channel, &app.package_info().version, &version) {
+        return Ok(Lookup::UpToDate);
+    }
+    let selected = version.clone();
+    let update = app
+        .updater_builder()
+        .endpoints(vec![feed_url(channel, &version).parse()?])?
+        .headers(headers)
         .version_comparator(move |current, remote| {
-            should_update(channel, &current, &remote.version)
+            remote.version == selected && should_update(channel, &current, &remote.version)
         })
         .timeout(CHECK_TIMEOUT)
         .build()?
         .check()
-        .await
+        .await?;
+    let Some(update) = update else {
+        return Err("The update manifest does not match the selected version.".into());
+    };
+    // The updater reuses its headers when downloading. Keep the Gitea read token on its registry.
+    if !expected_download(channel, &version, &update.download_url) {
+        return Err("Unexpected update download location.".into());
+    }
+    Ok(Lookup::Available(Box::new(update)))
 }
 
 pub async fn check(app: &AppHandle, channel: UpdateChannel) -> UpdateStatus {
@@ -126,7 +189,7 @@ pub async fn check(app: &AppHandle, channel: UpdateChannel) -> UpdateStatus {
 
 async fn check_feed(app: &AppHandle, channel: UpdateChannel) -> UpdateStatus {
     match find_update(app, channel).await {
-        Ok(Some(update)) => {
+        Ok(Lookup::Available(update)) => {
             let mut status = UpdateStatus::new(
                 app,
                 channel,
@@ -138,28 +201,18 @@ async fn check_feed(app: &AppHandle, channel: UpdateChannel) -> UpdateStatus {
             status.pub_date = update.raw_json["pub_date"].as_str().map(str::to_owned);
             status
         }
-        Ok(None) => UpdateStatus::new(app, channel, State::UpToDate, "You're up to date."),
-        Err(error) => {
-            // The updater folds all non-successful HTTP responses into ReleaseNotFound.
-            // Confirm a 404 before treating the stable channel as unpublished.
-            if channel == UpdateChannel::Stable
-                && matches!(error, Error::ReleaseNotFound)
-                && reqwest::Client::new()
-                    .get(feed_url(channel))
-                    .timeout(CHECK_TIMEOUT)
-                    .send()
-                    .await
-                    .is_ok_and(|response| response.status() == reqwest::StatusCode::NOT_FOUND)
-            {
-                return UpdateStatus::new(app, channel, State::Unavailable, "The first stable release is not available yet. Switch to Dev for updates or wait for a stable release.");
-            }
-            UpdateStatus::new(
-                app,
-                channel,
-                State::Error,
-                format!("Could not check for updates: {error}"),
-            )
+        Ok(Lookup::UpToDate) => {
+            UpdateStatus::new(app, channel, State::UpToDate, "You're up to date.")
         }
+        Ok(Lookup::Unavailable(reason)) => {
+            UpdateStatus::new(app, channel, State::Unavailable, reason)
+        }
+        Err(error) => UpdateStatus::new(
+            app,
+            channel,
+            State::Error,
+            format!("Could not check for updates: {error}"),
+        ),
     }
 }
 
@@ -187,15 +240,19 @@ pub async fn install(app: &AppHandle, channel: UpdateChannel) -> Result<(), Stri
             total: None,
         },
     );
-    let Some(update) = find_update(app, channel)
+    let update = match find_update(app, channel)
         .await
         .map_err(|error| error.to_string())?
-    else {
-        let status = UpdateStatus::new(app, channel, State::UpToDate, "You're up to date.");
-        app.state::<ControlPanel>()
-            .publish_update(app, &status)
-            .await;
-        return Ok(());
+    {
+        Lookup::Available(update) => update,
+        Lookup::Unavailable(reason) => return Err(reason.into()),
+        Lookup::UpToDate => {
+            let status = UpdateStatus::new(app, channel, State::UpToDate, "You're up to date.");
+            app.state::<ControlPanel>()
+                .publish_update(app, &status)
+                .await;
+            return Ok(());
+        }
     };
     let mut progress = Progress {
         downloaded: 0,

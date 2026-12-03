@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { publishGitHub } from "./github.mjs";
+import { validateDesktopVersion } from "./desktop-version.mjs";
 
 /** Recover a verified build for delivery, without recompiling immutable files. */
 export async function restorePackages({ serverUrl, repository, token, version, sha, artifactsDir }) {
@@ -46,12 +47,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const artifactsDir = resolve(process.argv[2] ?? "artifacts");
     const manifest = await restorePackages({
       serverUrl: process.env.GITEA_SERVER_URL, repository: process.env.GITEA_REPOSITORY,
-      token: process.env.GITEA_PACKAGES_TOKEN, version: process.env.SOURCE_VERSION,
+      token: process.env.GITEA_PACKAGES_TOKEN, version: validateDesktopVersion(process.env.SOURCE_VERSION),
       sha: process.env.SOURCE_SHA, artifactsDir,
     });
     await publishGitHub({ repository: "Erhao/AgentBridgeLens", token: process.env.GH_TOKEN,
       sha: manifest.source.commit,
-      ref: manifest.version === manifest.bridgeVersion ? `refs/tags/desktop-v${manifest.bridgeVersion}` : "refs/heads/main",
+      ref: `refs/tags/desktop-v${manifest.version}`,
       artifactsDir });
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

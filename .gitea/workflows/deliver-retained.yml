@@ -1,9 +1,9 @@
-name: Deliver a verified Gitea build to GitHub
+name: Recover a verified native release from Gitea
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Existing Gitea package version
+        description: Official desktop package version (X.Y.Z)
         required: true
         type: string
       commit:
@@ -23,6 +23,14 @@ jobs:
       - uses: https://gitea.com/actions/setup-node@v4
         with:
           node-version: 24
+      - name: Verify the original Gitea desktop tag and commit
+        env:
+          SOURCE_VERSION: ${{ inputs.version }}
+          SOURCE_SHA: ${{ inputs.commit }}
+        run: |
+          node --input-type=module -e 'import {validateDesktopVersion} from "./scripts/release/desktop-version.mjs"; validateDesktopVersion(process.env.SOURCE_VERSION)'
+          git fetch --no-tags origin "refs/tags/desktop-v$SOURCE_VERSION"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$SOURCE_SHA"
       - name: Restore, verify and upload the original Gitea build without recompiling
         env:
           GITEA_SERVER_URL: ${{ gitea.server_url }}

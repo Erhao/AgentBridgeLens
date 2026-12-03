@@ -38,8 +38,8 @@ jobs:
         shell: bash
         run: |
           node --input-type=module -e 'import {releaseVersion} from "./scripts/release/npm-publish.mjs"; releaseVersion(process.env.BRIDGE_TAG)'
-          draft="$(gh release view "$BRIDGE_TAG" --json isDraft --jq .isDraft)"
-          test "$draft" = false
+          official="$(gh release view "$BRIDGE_TAG" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease) | not')"
+          test "$official" = true
           sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRIDGE_TAG" --jq .sha)"
           if [ -n "$EXPECTED_SHA" ]; then test "$sha" = "$EXPECTED_SHA"; fi
           echo "BRIDGE_SHA=$sha" >> "$GITHUB_ENV"

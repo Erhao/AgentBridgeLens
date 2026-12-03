@@ -9,7 +9,7 @@ import { publishGitHub } from "./github.mjs";
 
 const sha = "a".repeat(40);
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-async function fixture(t, { stable = false, failUpload = false, wrongTag = false } = {}) {
+async function fixture(t, { stable = true, failUpload = false, wrongTag = false } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "abl-github-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const bytes = Buffer.from("verified Gitea updater");
@@ -39,13 +39,14 @@ async function fixture(t, { stable = false, failUpload = false, wrongTag = false
     if (url.pathname.endsWith("/git/refs")) {
       const value = JSON.parse(body); state.tag = { object: { type: "commit", sha: value.sha } }; return json(state.tag, 201);
     }
-    if (url.pathname.includes("/releases/tags/")) return state.release ? json(state.release) : json({}, 404);
+    if (url.pathname.includes("/releases/tags/")) return state.release && !state.release.draft ? json(state.release) : json({}, 404);
+    if (url.pathname.endsWith("/releases") && req.method === "GET") return json(state.release ? [state.release] : []);
     if (url.pathname.endsWith("/releases") && req.method === "POST") {
       state.release = { ...JSON.parse(body), id: 1, assets: [], upload_url: `${url.origin}/upload{?name,label}`, html_url: "https://github.com/Erhao/AgentBridgeLens/releases/test" };
       return json(state.release, 201);
     }
     if (url.pathname === "/upload") {
-      if (failUpload) return json({}, 503);
+      if (failUpload) { failUpload = false; return json({}, 503); }
       const name = url.searchParams.get("name"), id = state.bytes.size + 1;
       state.bytes.set(id, body); const asset = { id, name }; state.release.assets.push(asset); return json(asset, 201);
     }
@@ -64,10 +65,18 @@ async function fixture(t, { stable = false, failUpload = false, wrongTag = false
   return { state, config, dir };
 }
 
-test("uploads exact Gitea bytes, verifies downloads, publishes a prerelease and retries without writes", async (t) => {
+test("rejects a main build, even with a supplied official tag, before any GitHub request", async (t) => {
+  const { config, state } = await fixture(t, { stable: false });
+  for (const ref of [config.ref, "refs/tags/desktop-v0.6.0", "refs/tags/desktop-v0.6.0-rc.1"]) {
+    await assert.rejects(publishGitHub({ ...config, ref }), /stable Gitea package/);
+  }
+  assert.equal(state.requests, 0);
+});
+
+test("uploads exact Gitea bytes, verifies downloads, publishes a stable release and retries without writes", async (t) => {
   const { config, state, dir } = await fixture(t);
   const release = await publishGitHub(config);
-  assert.equal(release.prerelease, true);
+  assert.equal(release.prerelease, false);
   assert.equal(release.draft, false);
   assert.equal(release.make_latest, "false");
   assert.equal(release.assets.length, 3);
@@ -100,10 +109,14 @@ test("Bridge delivery triggers npm trusted publishing only after all exact artif
   assert.deepEqual(state.dispatches, [{ event_type: "gitea-bridge-published", client_payload: { tag: "bridge-v0.6.0", sha } }]);
 });
 
-test("upload failure leaves the GitHub release as a draft", async (t) => {
+test("upload failure leaves a draft that recovery can reuse", async (t) => {
   const { config, state } = await fixture(t, { failUpload: true });
   await assert.rejects(publishGitHub(config), /HTTP 503/);
   assert.equal(state.release.draft, true);
+  const draft = state.release;
+  await publishGitHub(config);
+  assert.equal(state.release, draft);
+  assert.equal(state.release.draft, false);
 });
 
 test("wrong tag commits and wrong local checksums stop delivery", async (t) => {

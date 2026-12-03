@@ -26,11 +26,11 @@ Browser tools need the Chrome extension and one Bridge. The desktop control pane
 | Use | Download or install |
 | --- | --- |
 | Chrome extension (stable) | [Download the extension ZIP](https://github.com/Erhao/AgentBridgeLens/releases/latest) and load its extracted folder in Chrome. For an existing installation, use the [extension updater](https://github.com/Erhao/AgentBridgeLens/releases/latest/download/agentbridgelens-updater.zip). |
-| Desktop control panel | The [desktop downloads page](https://github.com/Erhao/AgentBridgeLens/releases/tag/tauri-update-feed) lists the current preview and stable release status. Choose EXE for Windows x64, DMG for Apple silicon, or DEB / AppImage for Ubuntu x64. |
+| Desktop control panel | Install from [official desktop releases](https://github.com/Erhao/AgentBridgeLens/releases?q=tauri-v). Before the first release, previews are available to signed-in Gitea users. See the [desktop installation guide](docs/TAURI-DESKTOP.md#安装). Choose EXE for Windows x64, DMG for Apple silicon, or DEB / AppImage for Ubuntu x64. |
 | Command line / MCP service (Node.js) | Run `npx -y agentbridgelens@latest`. See [npm](https://www.npmjs.com/package/agentbridgelens) for published versions. |
 | Standalone native executors | See the [native executor and standalone Bridge distributions](docs/releasing/DESKTOP.md) for platform and architecture choices. |
 
-[Stable release history](https://github.com/Erhao/AgentBridgeLens/releases?q=prerelease%3Afalse) · [Release process and tags](docs/RELEASING.md)
+[Official releases](https://github.com/Erhao/AgentBridgeLens/releases) · [Release process and tags](docs/RELEASING.md)
 
 ![A real extension annotation marks the button to inspect on a demo page](docs/images/page-inspection.png)
 

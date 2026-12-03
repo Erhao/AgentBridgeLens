@@ -1,6 +1,6 @@
 # 原生执行端和独立 Node.js Bridge
 
-这里提供 macOS、Windows、Linux 的原生执行端和带依赖的 Node.js Bridge。要安装带托盘和控制面板的应用，请打开[桌面应用下载页](https://github.com/Erhao/AgentBridgeLens/releases/tag/tauri-update-feed)。原生执行端正式版本使用 `desktop-vX.Y.Z` 标签。[正式发布记录](https://github.com/Erhao/AgentBridgeLens/releases?q=prerelease%3Afalse) · [可下载的 0.6.0 原生执行端历史预览](https://github.com/Erhao/AgentBridgeLens/releases/tag/desktop-build-0.6.0-dev.1d18c5412235)
+这里提供 macOS、Windows、Linux 的原生执行端和带依赖的 Node.js Bridge。带托盘和控制面板的应用另见[桌面安装说明](../TAURI-DESKTOP.md#安装)。原生执行端的 GitHub 正式版使用 `desktop-vX.Y.Z` 标签；日常安装包在登录后的 [Gitea 软件包页面](https://gitea.xinyu1997.tech/xinyu/AgentBridgeLens/packages) 按提交下载。
 
 源码主仓为 `Erhao/AgentBridgeLens`，Gitea 的 `xinyu/AgentBridgeLens` 同步相同提交，供内网原生运行器执行构建和 Generic Registry 发布。Mac 不再有独立开发分支或第二份 Node Bridge。
 
@@ -23,7 +23,7 @@ Windows 交叉编译和 PE 校验不等于 Windows 真机 GUI 验收，发布说
 
 GitHub 上传先建立草稿，全部附件回下载 SHA256 校验通过后才公开；重试只接受相同字节，禁止覆盖已发布的不同制品。Gitea Secret `GH_RELEASE_TOKEN` 提供 GitHub 目标仓库的 Contents 写权限；不依赖 GitHub Actions token 或执行 GitHub workflow。
 
-如需恢复标签交付，或显式对外提供某个已归档的 main 构建，可运行 `deliver-retained.yml`，填写已有制品库版本和清单中的完整提交号。该流程下载原始制品、逐个核对 SHA256，再上传 GitHub。手动交付开发归档时使用原有 `desktop-build-<版本>-dev.<短哈希>` 预发布标签。
+正式版需要补发时，运行 `deliver-retained.yml`，填写三段版本号和清单中的完整提交号。工作流先校验 Gitea 的 `desktop-vX.Y.Z` 标签指向同一提交，再从制品库恢复原件、核对 SHA256，并补齐 GitHub 正式版附件。
 
 ## Gitea 制品库
 

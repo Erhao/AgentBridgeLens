@@ -30,11 +30,11 @@
 | 用途 | 下载或安装 |
 | --- | --- |
 | Chrome 扩展（稳定版） | [下载扩展 ZIP](https://github.com/Erhao/AgentBridgeLens/releases/latest)，解压后在 Chrome 加载。已有安装可使用[扩展更新工具](https://github.com/Erhao/AgentBridgeLens/releases/latest/download/agentbridgelens-updater.zip)。 |
-| 桌面控制面板 | [桌面下载页](https://github.com/Erhao/AgentBridgeLens/releases/tag/tauri-update-feed)列出当前预览版及正式版发布状态。Windows x64 选 EXE，Mac Apple 芯片选 DMG，Ubuntu x64 选 DEB 或 AppImage。 |
+| 桌面控制面板 | 从[桌面正式版](https://github.com/Erhao/AgentBridgeLens/releases?q=tauri-v)选择安装包。首个正式版发布前，预览包需登录 Gitea 下载，详见[桌面安装说明](docs/TAURI-DESKTOP.md#安装)。Windows x64 选 EXE，Mac Apple 芯片选 DMG，Ubuntu x64 选 DEB 或 AppImage。 |
 | 命令行 / MCP 服务（Node.js） | 用 `npx -y agentbridgelens@latest` 启动。已发布版本见 [npm](https://www.npmjs.com/package/agentbridgelens)。 |
 | 单独部署原生执行端 | [原生执行端和独立 Bridge 制品指南](docs/releasing/DESKTOP.md)，按系统与架构选择。 |
 
-[只看正式发布记录](https://github.com/Erhao/AgentBridgeLens/releases?q=prerelease%3Afalse) · [发布流程与版本标签](docs/RELEASING.md)
+[正式发布记录](https://github.com/Erhao/AgentBridgeLens/releases) · [发布流程与版本标签](docs/RELEASING.md)
 
 ![真实扩展在演示页面上标注待检查的按钮](docs/images/page-inspection.png)
 

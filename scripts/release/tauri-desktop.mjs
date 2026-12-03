@@ -14,7 +14,7 @@ const updaterTargets = {
 };
 const updaterTypes = Object.values(updaterTargets);
 const requiredTypes = [...new Set([...installerTypes, ...updaterTypes])];
-const feedTag = "tauri-update-feed";
+const devIndex = "agentbridgelens-tauri-dev";
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const timeout = () => AbortSignal.timeout(300_000);
 
@@ -28,7 +28,8 @@ export async function releaseVersion({ ref, sha, buildVersion, runNumber, deskto
   const cargoPackage = cargo.split(/^[ \t]*\[package\][ \t]*(?:#.*)?$/m)[1]
     ?.split(/^[ \t]*\[/m)[0];
   const appVersion = cargoPackage?.match(/^\s*version\s*=\s*["'](\d+\.\d+\.\d+)["']\s*(?:#.*)?$/m)?.[1];
-  if (!appVersion || JSON.parse(tauri).version !== appVersion) {
+  if (!appVersion || appVersion.split(".").some((part) => part.length > 1 && part.startsWith("0")) ||
+      JSON.parse(tauri).version !== appVersion) {
     throw new Error("Cargo.toml and tauri.conf.json must have matching X.Y.Z versions.");
   }
 
@@ -49,10 +50,10 @@ export async function releaseVersion({ ref, sha, buildVersion, runNumber, deskto
     throw new Error(`TAURI_BUILD_VERSION must be ${prefix}<positive run number>.`);
   }
   const registryVersion = `${prefix}${commit.slice(0, 12)}`;
-  return { appVersion, buildVersion, commit, registryVersion, githubTag: feedTag, prerelease: true };
+  return { appVersion, buildVersion, commit, registryVersion, githubTag: null, prerelease: true };
 }
 
-async function collectArtifacts(directory, { repository, appVersion, buildVersion, commit, registryVersion }) {
+async function collectArtifacts(directory, { repository, appVersion, buildVersion, commit, registryVersion, downloadBase }) {
   const types = [...requiredTypes, ...updaterTypes.map((type) => type + ".sig"), ".msi.sig"];
   const names = (await readdir(directory)).filter((name) => types.some((type) => name.endsWith(type))).sort();
   const missing = requiredTypes.filter((type) => !names.some((name) => name.endsWith(type)));
@@ -91,6 +92,14 @@ async function collectArtifacts(directory, { repository, appVersion, buildVersio
     }
   }
 
+  const feed = Buffer.from(JSON.stringify({
+    version: buildVersion,
+    notes: `AgentBridgeLens Desktop ${buildVersion}`,
+    platforms: Object.fromEntries([...targets].map(([target, { name, signature }]) =>
+      [target, { signature, url: `${downloadBase}/${name}` }])),
+  }, null, 2) + "\n");
+  files.push({ name: "updater.json", bytes: feed.length, sha256: sha256(feed) });
+
   const manifest = Buffer.from(JSON.stringify({
     package: packageName,
     version: registryVersion,
@@ -101,7 +110,7 @@ async function collectArtifacts(directory, { repository, appVersion, buildVersio
   }, null, 2) + "\n");
   const sums = Buffer.from([...files, { name: "BUILD-MANIFEST.json", sha256: sha256(manifest) }]
     .map(({ name, sha256: hash }) => `${hash}  ${name}\n`).join(""));
-  for (const [name, data] of [["BUILD-MANIFEST.json", manifest], ["SHA256SUMS", sums]]) {
+  for (const [name, data] of [["updater.json", feed], ["BUILD-MANIFEST.json", manifest], ["SHA256SUMS", sums]]) {
     await writeFile(join(directory, name), data, { flag: "wx" }).catch(async (error) => {
       if (error.code !== "EEXIST") throw error;
       const path = join(directory, name);
@@ -110,11 +119,11 @@ async function collectArtifacts(directory, { repository, appVersion, buildVersio
     });
     payloads.set(name, data);
   }
-  return { payloads, targets };
+  return payloads;
 }
 
-function desktopNotes({ repository, githubTag, buildVersion, commit, prefix, payloads }) {
-  const download = (name) => `https://github.com/${repository}/releases/download/${githubTag}/${prefix}${name}`;
+function desktopNotes({ repository, githubTag, buildVersion, commit, payloads }) {
+  const download = (name) => `https://github.com/${repository}/releases/download/${githubTag}/${name}`;
   const links = (suffix, label) => [...payloads.keys()].filter((name) => name.endsWith(suffix))
     .map((name) => `[${label}](${download(name)})`).join(" · ");
   return [
@@ -126,27 +135,12 @@ function desktopNotes({ repository, githubTag, buildVersion, commit, prefix, pay
       `| Ubuntu / Linux x64 | ${links(".deb", "Debian package")} · ${links(".AppImage", "AppImage")} |`,
     ].join("\n"),
     `[SHA256SUMS](${download("SHA256SUMS")}) · [Build manifest](${download("BUILD-MANIFEST.json")}) · [Other downloads](https://github.com/${repository}#downloads)`,
-    ...(prefix ? [`The checksums use the original filenames. Remove the \`${prefix}\` prefix from downloaded files before running \`sha256sum -c\`.`] : []),
     "On macOS, if Gatekeeper blocks the first launch after copying the app to Applications, verify the checksum, then run:",
     '```sh\nxattr -dr com.apple.quarantine "/Applications/AgentBridgeLens.app"\n```',
   ].join("\n\n");
 }
 
-// A tag build can update both channels. Within the same X.Y.Z, the workflow run
-// number orders stable/dev transitions too (SemVer alone orders stable last).
-function channelOrder(previous, version, runNumber) {
-  const parts = (v) => {
-    const match = /^(\d+\.\d+\.\d+)(?:-dev\.([1-9]\d*))?$/.exec(v);
-    if (!match) throw new Error(`Invalid desktop feed version: ${v}`);
-    return match;
-  };
-  const [, before, previousDev] = parts(previous.version);
-  const [, after] = parts(version);
-  return after.localeCompare(before, "en", { numeric: true }) ||
-    Math.sign(Number(runNumber) - Number(previous.gitea_run ?? previousDev ?? 0));
-}
-
-async function publishGitHub({ api, repository, token, commit, githubTag, prerelease, buildVersion, runNumber, payloads, targets }) {
+async function publishGitHub({ api, repository, token, commit, githubTag, buildVersion, payloads }) {
   const base = `${api}/repos/${repository}`;
   const headers = { Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" };
   async function request(url, { method = "GET", body, binary = false, allow = [] } = {}) {
@@ -169,26 +163,22 @@ async function publishGitHub({ api, repository, token, commit, githubTag, prerel
     return binary ? Buffer.from(await response.arrayBuffer()) : response.json();
   }
 
-  // Only official version tags identify a particular commit. Existing desktop
-  // clients use the feed tag as a permanent address; never move that git ref.
-  if (!prerelease) {
-    const refUrl = `${base}/git/ref/tags/${githubTag}`;
-    let ref = await request(refUrl, { allow: [404] });
-    if (!ref) {
-      ref = await request(`${base}/git/refs`, {
-        method: "POST", body: { ref: `refs/tags/${githubTag}`, sha: commit }, allow: [422],
-      }) ?? await request(refUrl);
-    }
-    let object = ref.object;
-    const seenTags = new Set();
-    while (object.type === "tag") {
-      if (seenTags.has(object.sha)) throw new Error("GitHub annotated tag chain is cyclic.");
-      seenTags.add(object.sha);
-      object = (await request(`${base}/git/tags/${encodeURIComponent(object.sha)}`)).object;
-    }
-    if (object.type !== "commit" || object.sha !== commit) {
-      throw new Error(`GitHub tag ${githubTag} points to a different commit.`);
-    }
+  const refUrl = `${base}/git/ref/tags/${githubTag}`;
+  let ref = await request(refUrl, { allow: [404] });
+  if (!ref) {
+    ref = await request(`${base}/git/refs`, {
+      method: "POST", body: { ref: `refs/tags/${githubTag}`, sha: commit }, allow: [422],
+    }) ?? await request(refUrl);
+  }
+  let object = ref.object;
+  const seenTags = new Set();
+  while (object.type === "tag") {
+    if (seenTags.has(object.sha)) throw new Error("GitHub annotated tag chain is cyclic.");
+    seenTags.add(object.sha);
+    object = (await request(`${base}/git/tags/${encodeURIComponent(object.sha)}`)).object;
+  }
+  if (object.type !== "commit" || object.sha !== commit) {
+    throw new Error(`GitHub tag ${githubTag} points to a different commit.`);
   }
 
   async function releaseForTag(tag) {
@@ -203,7 +193,6 @@ async function publishGitHub({ api, repository, token, commit, githubTag, prerel
   }
 
   const download = (asset) => request(`${base}/releases/assets/${asset.id}`, { binary: true });
-  const assetRequest = (asset, options) => request(`${base}/releases/assets/${asset.id}`, options);
   async function upload(release, name, data) {
     const uploadUrl = new URL(release.upload_url.replace(/\{.*$/, ""));
     if (![new URL(api).origin, "https://uploads.github.com"].includes(uploadUrl.origin)) {
@@ -215,146 +204,27 @@ async function publishGitHub({ api, repository, token, commit, githubTag, prerel
     return asset;
   }
 
-  const previewTitle = "Desktop app · Preview";
-  const prefix = prerelease ? `preview-${runNumber}-${commit.slice(0, 12)}-` : "";
-  const notes = desktopNotes({ repository, githubTag, buildVersion, commit, prefix, payloads });
-  const previewMarker = /<!-- tauri-preview (preview-([1-9]\d*)-[a-f0-9]{12}-)(?: (preview-[1-9]\d*-[a-f0-9]{12}-))? -->/;
-  const stableSection = "\n\n<!-- tauri-stable -->\n";
-
-  async function getRelease(tag, title, body, isPreview) {
-    return await releaseForTag(tag) ?? await request(`${base}/releases`, {
-      method: "POST", body: {
-        tag_name: tag, target_commitish: commit, name: title, body,
-        draft: true, prerelease: isPreview, make_latest: "false",
-      },
-    });
-  }
-  async function edit(release, body) {
-    return request(`${base}/releases/${release.id}`, {
-      method: "PATCH", body: { ...body, make_latest: "false" },
-    });
-  }
-
-  let release = await getRelease(githubTag, prerelease ? previewTitle : `Desktop app ${buildVersion}`, notes, prerelease);
-  const previousBuild = release.body?.match(previewMarker);
-  if (prerelease && previousBuild && Number(previousBuild[2]) > Number(runNumber)) {
-    console.log(`Newer preview already public. Kept ${buildVersion} in Gitea.`);
-    return release;
-  }
-  if (prerelease && release.immutable) throw new Error(`GitHub release ${feedTag} must allow asset replacement.`);
-
+  let release = await releaseForTag(githubTag) ?? await request(`${base}/releases`, {
+    method: "POST", body: {
+      tag_name: githubTag, target_commitish: commit, name: `Desktop app ${buildVersion}`,
+      body: desktopNotes({ repository, githubTag, buildVersion, commit, payloads }),
+      draft: true, prerelease: false, make_latest: "false",
+    },
+  });
+  if (release.prerelease) throw new Error(`Expected a formal GitHub release for ${githubTag}.`);
   const existing = new Map(release.assets.map((asset) => [asset.name, asset]));
-  if (prerelease && existing.has("dev.json")) {
-    const current = JSON.parse(await download(existing.get("dev.json")));
-    if (channelOrder(current, buildVersion, runNumber) < 0) {
-      console.log(`Dev channel is newer. Kept ${buildVersion} in Gitea.`);
-      return release;
-    }
-  }
   for (const [name, data] of payloads) {
-    const asset = existing.get(prefix + name);
+    const asset = existing.get(name);
     if (asset && sha256(await download(asset)) !== sha256(data)) {
-      throw new Error(`Immutable GitHub asset conflict: ${asset.name}`);
+      throw new Error(`Immutable GitHub asset conflict: ${name}`);
     }
   }
   for (const [name, data] of payloads) {
-    const publicName = prefix + name;
-    if (!existing.has(publicName)) existing.set(publicName, await upload(release, publicName, data));
+    if (!existing.has(name)) await upload(release, name, data);
   }
-  if (release.draft) release = await edit(release, { draft: false, prerelease });
-
-  // Asset URLs returned while the release was a draft can contain a temporary tag.
-  const publishedAssets = new Map(release.assets.map((asset) => [asset.name, asset]));
-  const platforms = Object.fromEntries([...targets].map(([target, { name, signature }]) => {
-    const publicName = prefix + name;
-    const url = (publishedAssets.get(publicName) ?? existing.get(publicName))?.browser_download_url;
-    const expected = `https://github.com/${repository}/releases/download/${githubTag}/${publicName}`;
-    if (url?.toLowerCase() !== expected.toLowerCase()) throw new Error(`Unexpected download URL for ${name}.`);
-    return [target, { url, signature }];
-  }));
-  // A rolling release has one publication date for its whole lifetime.
-  const date = prerelease ? existing.get(prefix + "BUILD-MANIFEST.json").created_at : release.published_at;
-  const feedRelease = prerelease ? release : await getRelease(feedTag, previewTitle,
-    "Desktop previews will appear here after a main build.", true);
-  if (feedRelease.immutable) throw new Error(`GitHub release ${feedTag} must allow asset replacement.`);
-  const feedAssets = new Map(feedRelease.assets.map((asset) => [asset.name, asset]));
-  const stableFeed = feedAssets.has("stable.json") && JSON.parse(await download(feedAssets.get("stable.json")));
-  let stableVersion = stableFeed?.version;
-  // Re-delivering the same official tag in a new workflow run does not make it
-  // newer than a preview shipped since the original stable release.
-  const channelRun = !prerelease && stableVersion === buildVersion ? stableFeed.gitea_run ?? "0" : runNumber;
-  const feed = Buffer.from(JSON.stringify({
-    version: buildVersion, notes, pub_date: new Date(date).toISOString(), platforms,
-    ...(channelRun && { gitea_run: channelRun }),
-  }, null, 2) + "\n");
-  for (const name of prerelease ? ["dev.json"] : ["stable.json", "dev.json"]) {
-    const rename = (asset, to) => assetRequest(asset, { method: "PATCH", body: { name: to } });
-    const backupName = `${name}.previous`;
-    const backup = feedAssets.get(backupName);
-    let prior = feedAssets.get(name);
-    if (backup) {
-      if (prior) await assetRequest(backup, { method: "DELETE" });
-      else prior = await rename(backup, name);
-    }
-    const stagedName = `${name}.pending`;
-    let staged = feedAssets.get(stagedName);
-    const priorData = prior && await download(prior);
-    const stagedData = staged && await download(staged);
-    // A retry can arrive after a later run, or after the old name was removed.
-    // Never replace a newer live (or pending-only) channel with this build.
-    let channel = priorData && JSON.parse(priorData);
-    if (!channel && stagedData) {
-      // A failed first upload can leave an incomplete pending asset.
-      try { channel = JSON.parse(stagedData); } catch { /* Replace it below. */ }
-    }
-    if (channel && channelOrder(channel, buildVersion, channelRun ?? 0) < 0) {
-      if (!prior && staged) {
-        await rename(staged, name);
-      }
-      if (name === "stable.json") stableVersion = channel.version;
-      if (prerelease) return release;
-      continue;
-    }
-    if (name === "stable.json") stableVersion = buildVersion;
-    if (priorData?.equals(feed)) {
-      if (staged) await assetRequest(staged, { method: "DELETE" });
-      continue;
-    }
-    if (staged && !stagedData.equals(feed)) {
-      await assetRequest(staged, { method: "DELETE" });
-      staged = undefined;
-    }
-    staged ??= await upload(feedRelease, stagedName, feed);
-    if (prior) await rename(prior, backupName);
-    try {
-      await rename(staged, name);
-    } catch (error) {
-      if (prior) await rename(prior, name);
-      throw error;
-    }
-    if (prior) await assetRequest(prior, { method: "DELETE" });
-  }
-
-  // Only advertise verified batches. Keep the preceding advertised batch as
-  // well, so clients that just fetched its manifest can finish downloading.
-  const previousPrefix = previousBuild?.[1] === prefix ? previousBuild[3] : previousBuild?.[1];
-  let page = prerelease ? notes + `\n\n<!-- tauri-preview ${[prefix, previousPrefix].filter(Boolean).join(" ")} -->`
-    : feedRelease.body.split(stableSection)[0];
-  page += stableSection + (stableVersion
-    ? `[Stable desktop ${stableVersion}](https://github.com/${repository}/releases/tag/tauri-v${stableVersion})`
-    : "The first stable desktop release is pending.");
-  if (feedRelease.draft || feedRelease.name !== previewTitle || feedRelease.body !== page) {
-    const published = await edit(feedRelease, { name: previewTitle, body: page, draft: false, prerelease: true });
-    if (prerelease) release = published;
-  }
-  if (prerelease) {
-    for (const asset of existing.values()) {
-      const batch = /^(preview-([1-9]\d*)-[a-f0-9]{12}-)/.exec(asset.name);
-      if (batch && Number(batch[2]) < Number(runNumber) && batch[1] !== previousPrefix) {
-        await assetRequest(asset, { method: "DELETE" });
-      }
-    }
-  }
+  if (release.draft) release = await request(`${base}/releases/${release.id}`, {
+    method: "PATCH", body: { draft: false, prerelease: false, make_latest: "false" },
+  });
   return release;
 }
 
@@ -365,9 +235,7 @@ export async function publishTauriDesktop(artifactsDir, {
     GITEA_SERVER_URL, GITEA_REPOSITORY, GITEA_REF, GITEA_SHA, TAURI_BUILD_VERSION,
     GITEA_PACKAGES_TOKEN, GH_TOKEN, GH_RELEASE_REPOSITORY = "Erhao/AgentBridgeLens",
   } = env;
-  const githubRepository = repositoryParts(GH_RELEASE_REPOSITORY, "GH_RELEASE_REPOSITORY").join("/");
   if (!GITEA_PACKAGES_TOKEN?.trim()) throw new Error("GITEA_PACKAGES_TOKEN is required.");
-  if (!GH_TOKEN?.trim()) throw new Error("GH_TOKEN is required.");
 
   if (!TAURI_BUILD_VERSION) throw new Error("TAURI_BUILD_VERSION is required.");
   const version = await releaseVersion({ ref: GITEA_REF, sha: GITEA_SHA, buildVersion: TAURI_BUILD_VERSION, desktopDir });
@@ -375,15 +243,32 @@ export async function publishTauriDesktop(artifactsDir, {
   const runNumber = env.GITEA_RUN_NUMBER ?? devRun;
   if ((runNumber !== undefined && (!/^[1-9]\d*$/.test(runNumber) || !Number.isSafeInteger(Number(runNumber)))) ||
       (devRun && runNumber !== devRun)) throw new Error("GITEA_RUN_NUMBER does not match the desktop build.");
-  const { payloads, targets } = await collectArtifacts(artifactsDir, { repository: GITEA_REPOSITORY, ...version });
-  await publishGitea({
-    serverUrl: GITEA_SERVER_URL, repository: GITEA_REPOSITORY, packageName, token: GITEA_PACKAGES_TOKEN,
-    version: version.registryVersion, payloads,
-  });
+  const [owner] = repositoryParts(GITEA_REPOSITORY, "GITEA_REPOSITORY");
+  const registry = { serverUrl: GITEA_SERVER_URL, repository: GITEA_REPOSITORY, token: GITEA_PACKAGES_TOKEN };
+  let downloadBase;
+  let githubRepository;
+  if (version.prerelease) {
+    const publicUrl = URL.parse(env.TAURI_GITEA_PUBLIC_URL);
+    if (publicUrl?.protocol !== "https:" || publicUrl.username || publicUrl.password || publicUrl.search || publicUrl.hash) {
+      throw new Error("TAURI_GITEA_PUBLIC_URL must be an HTTPS Gitea URL.");
+    }
+    downloadBase = `${publicUrl.href.replace(/\/$/, "")}/api/packages/${owner}/generic/${packageName}/${version.registryVersion}`;
+  } else {
+    if (!GH_TOKEN?.trim()) throw new Error("GH_TOKEN is required for an official tag.");
+    githubRepository = repositoryParts(GH_RELEASE_REPOSITORY, "GH_RELEASE_REPOSITORY").join("/");
+    downloadBase = `https://github.com/${githubRepository}/releases/download/${version.githubTag}`;
+  }
+  const payloads = await collectArtifacts(artifactsDir, { repository: GITEA_REPOSITORY, ...version, downloadBase });
+  await publishGitea({ ...registry, packageName, version: version.registryVersion, payloads });
   console.log(`Verified Gitea package ${packageName}@${version.registryVersion}`);
-  const release = await publishGitHub({
-    api: githubApi, repository: githubRepository, token: GH_TOKEN, ...version, runNumber, payloads, targets,
-  });
+  if (version.prerelease) {
+    // Index by the installed SemVer only after the entire per-commit archive is verified.
+    await publishGitea({ ...registry, packageName: devIndex, version: version.buildVersion,
+      payloads: new Map([["updater.json", payloads.get("updater.json")]]) });
+    console.log(`Verified Gitea dev update ${version.buildVersion}. No GitHub delivery for main.`);
+    return;
+  }
+  const release = await publishGitHub({ api: githubApi, repository: githubRepository, token: GH_TOKEN, ...version, payloads });
   console.log(`Verified GitHub release: ${release.html_url}`);
   return release;
 }
@@ -394,7 +279,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       const { appVersion, buildVersion, githubTag } = await releaseVersion({
         ref: process.env.GITEA_REF, sha: process.env.GITEA_SHA, runNumber: process.env.GITEA_RUN_NUMBER,
       });
-      console.log(process.argv[2] === "--build-version" ? buildVersion : `Verified app version ${appVersion} for ${githubTag}`);
+      console.log(process.argv[2] === "--build-version" ? buildVersion : `Verified app version ${appVersion} for ${githubTag ?? "Gitea main archive"}`);
     } else {
       await publishTauriDesktop(resolve(process.argv[2] ?? "artifacts"));
     }

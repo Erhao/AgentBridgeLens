@@ -22,12 +22,8 @@ const files = [
   "desktop.msi", "desktop.msi.sig", "desktop.dmg", "desktop.deb",
   ...Object.values(signedTargets).flatMap((name) => [name, name + ".sig"]),
 ];
-const payloadCount = files.length + 2;
+const payloadCount = files.length + 3;
 const publishedAt = "2026-12-01T09:00:00Z";
-const feedTag = "tauri-update-feed";
-const firstPrefix = "preview-289-1234567890ab-";
-const oldDev = JSON.stringify({ version: "1.2.2-dev.275", platforms: {} });
-const oldStable = JSON.stringify({ version: "1.2.2", platforms: {} });
 const packagePath = "/api/packages/xinyu/generic/agentbridgelens-tauri/";
 const packageApi = "/api/v1/packages/xinyu/generic/agentbridgelens-tauri/";
 const githubPath = "/repos/Erhao/AgentBridgeLens";
@@ -70,26 +66,30 @@ async function setup(t, { stable = false } = {}) {
   ]);
 
   const version = stable ? appVersion : previewVersion;
-  const stableTag = `tauri-v${appVersion}`;
-  const tag = stable ? stableTag : feedTag;
+  const tag = `tauri-v${appVersion}`;
   const registry = {
-    batches: new Map(), downloads: [], requests: [], repository: null, links: 0,
-    get version() { return env.GITEA_REF === "refs/heads/main" ? `${appVersion}-dev.${env.GITEA_SHA.slice(0, 12)}` : appVersion; },
-    get files() {
-      if (!this.batches.has(this.version)) this.batches.set(this.version, new Map());
-      return this.batches.get(this.version);
-    },
+    files: new Map(), version, downloads: [], requests: [], repository: null, links: 0,
   };
   const github = {
     uploads: new Map(), downloads: [], requests: [], edits: [], ref: null,
-    feedUploads: new Map(), feedWrites: [], feedEdits: [],
   };
-  let nextFeedAssetId = 100;
+  const devIndex = new Map();
   const registryUrl = await serve(t, (req, { pathname }, data, reply, res) => {
     assert.equal(req.headers.authorization, "token registry-test-token");
     registry.requests.push(`${req.method} ${pathname}`);
     if (registry.redirect) {
       res.writeHead(302, { Location: new URL(githubApi).href }).end();
+    } else if (pathname === `/api/packages/xinyu/generic/agentbridgelens-tauri-dev/${env.TAURI_BUILD_VERSION}/updater.json`) {
+      assert.equal(registry.repository, repo);
+      assert.equal(new Set(registry.downloads).size, github.expectedPayloadCount ?? payloadCount);
+      if (req.method === "PUT") {
+        if (devIndex.has(env.TAURI_BUILD_VERSION)) return reply(409);
+        assert.deepEqual(data, registry.files.get("updater.json"));
+        devIndex.set(env.TAURI_BUILD_VERSION, data);
+        reply(201);
+      } else reply(200, devIndex.get(env.TAURI_BUILD_VERSION));
+    } else if (pathname === `/api/v1/packages/xinyu/generic/agentbridgelens-tauri-dev/${env.TAURI_BUILD_VERSION}`) {
+      reply(200, { repository: { full_name: repo } });
     } else if (pathname === packageApi + registry.version && req.method === "GET") {
       reply(200, { repository: registry.repository && { full_name: registry.repository } });
     } else if (pathname === packageApi + "-/link/AgentBridgeLens" && req.method === "POST") {
@@ -138,34 +138,26 @@ async function setup(t, { stable = false } = {}) {
     github.requests.push(`${req.method} ${pathname}`);
     const route = pathname.slice(githubPath.length);
     assert.ok(pathname.startsWith(githubPath));
-    if (route === `/git/ref/tags/${stableTag}`) {
+    if (route === `/git/ref/tags/${tag}`) {
       reply(github.ref ? 200 : 404, github.ref);
     } else if (route === "/git/refs" && req.method === "POST") {
-      assert.deepEqual(JSON.parse(data), { ref: `refs/tags/${stableTag}`, sha: env.GITEA_SHA });
+      assert.deepEqual(JSON.parse(data), { ref: `refs/tags/${tag}`, sha: env.GITEA_SHA });
       github.ref = { object: { type: "commit", sha: env.GITEA_SHA } };
       reply(201, github.ref);
-    } else if (route === `/releases/tags/${stableTag}`) {
+    } else if (route === `/releases/tags/${tag}`) {
       reply(github.release && !github.release.draft ? 200 : 404, github.release);
-    } else if (route === "/releases/tags/tauri-update-feed") {
-      reply(github.feed && !github.feed.draft ? 200 : 404, github.feed);
     } else if (route === "/releases" && req.method === "GET") {
-      reply(200, [github.release, github.feed].filter(Boolean));
+      reply(200, github.release ? [github.release] : []);
     } else if (route === "/releases" && req.method === "POST") {
       const body = JSON.parse(data);
-      if (body.tag_name === "tauri-update-feed") {
-        if (github.release) assert.equal(github.release.draft, false);
-        assert.ok(!github.feed);
-        github.feedCreation = body;
-        github.feed = makeRelease(2, body.tag_name, body, "feed-upload");
-        reply(201, github.feed);
-        return;
-      }
+      assert.equal(body.tag_name, tag);
+      assert.equal(body.prerelease, false);
       assert.equal(registry.files.size, github.expectedPayloadCount ?? payloadCount);
       assert.equal(new Set(registry.downloads).size, github.expectedPayloadCount ?? payloadCount);
       assert.equal(registry.repository, repo);
       assert.ok(!github.release);
       github.creation = body;
-      github.release = makeRelease(1, stableTag, body, "upload");
+      github.release = makeRelease(1, tag, body, "upload");
       reply(201, github.release);
     } else if (route === "/upload" && req.method === "POST") {
       const name = searchParams.get("name");
@@ -175,51 +167,17 @@ async function setup(t, { stable = false } = {}) {
       const asset = uploadAsset(github.release, github.release.assets.length + 1, name);
       github.uploads.set(name, data);
       reply(201, asset);
-    } else if (route === "/feed-upload" && req.method === "POST") {
-      const name = searchParams.get("name");
-      assert.equal(req.headers["content-type"], "application/octet-stream");
-      assert.ok(!github.feedUploads.has(name));
-      if (name.startsWith("preview-")) {
-        const sourceName = name.replace(/^preview-[1-9]\d*-[a-f0-9]{12}-/, "");
-        assert.deepEqual(data, registry.files.get(sourceName));
-        assert.equal(registry.repository, repo);
-      }
-      github.feedWrites.push(`upload ${name}`);
-      github.feedUploads.set(name, data);
-      reply(201, uploadAsset(github.feed, nextFeedAssetId++, name));
-    } else if (route.startsWith("/releases/assets/")) {
+    } else if (route.startsWith("/releases/assets/") && req.method === "GET") {
       const id = Number(route.split("/").at(-1));
-      const release = id >= 100 ? github.feed : github.release;
-      const assets = id >= 100 ? github.feedUploads : github.uploads;
-      const asset = release.assets.find((asset) => asset.id === id);
-      const { name } = asset;
-      if (req.method === "GET") {
-        assert.equal(req.headers.accept, "application/octet-stream");
-        if (release === github.release) github.downloads.push(name);
-        reply(200, github.corrupt === name ? Buffer.from("different bytes") : assets.get(name));
-      } else if (req.method === "DELETE") {
-        assert.equal(release, github.feed);
-        github.feedWrites.push(`delete ${name}`);
-        release.assets = release.assets.filter((item) => item !== asset);
-        assets.delete(name);
-        reply(204);
-      } else {
-        assert.equal(req.method, "PATCH");
-        assert.equal(release, github.feed);
-        const next = JSON.parse(data).name;
-        assert.ok(!assets.has(next));
-        if (github.failSwap && name === "dev.json.pending" && next === "dev.json") return reply(503);
-        github.feedWrites.push(`rename ${name} ${next}`);
-        assets.set(next, assets.get(name));
-        assets.delete(name);
-        asset.name = next;
-        reply(200, asset);
-      }
-    } else if (["/releases/1", "/releases/2"].includes(route) && req.method === "PATCH") {
-      const target = route.endsWith("/1") ? github.release : github.feed;
-      if (target === github.release) assert.equal(new Set(github.downloads).size, github.expectedPayloadCount ?? payloadCount);
+      const { name } = github.release.assets.find((asset) => asset.id === id);
+      assert.equal(req.headers.accept, "application/octet-stream");
+      github.downloads.push(name);
+      reply(200, github.corrupt === name ? Buffer.from("different bytes") : github.uploads.get(name));
+    } else if (route === "/releases/1" && req.method === "PATCH") {
+      const target = github.release;
+      assert.equal(new Set(github.downloads).size, github.expectedPayloadCount ?? payloadCount);
       const edit = JSON.parse(data);
-      (target === github.release ? github.edits : github.feedEdits).push(edit);
+      github.edits.push(edit);
       Object.assign(target, edit, { published_at: publishedAt });
       for (const asset of target.assets) {
         asset.browser_download_url = `https://github.com${githubPath.slice(6)}/releases/download/${target.tag_name}/${asset.name}`;
@@ -232,6 +190,7 @@ async function setup(t, { stable = false } = {}) {
 
   const env = {
     GITEA_SERVER_URL: registryUrl,
+    TAURI_GITEA_PUBLIC_URL: "https://gitea.example.test",
     GITEA_REPOSITORY: repo,
     GITEA_REF: stable ? `refs/tags/${tag}` : "refs/heads/main",
     GITEA_SHA: commit,
@@ -241,81 +200,62 @@ async function setup(t, { stable = false } = {}) {
     GH_TOKEN: "github-test-token",
   };
   return {
-    artifacts, desktopDir, env, registry, github, version, tag,
-    seedFeed(feeds) {
-      github.feed = makeRelease(2, "tauri-update-feed", { tag_name: "tauri-update-feed", draft: false }, "feed-upload");
-      for (const [name, contents] of Object.entries(feeds)) {
-        github.feedUploads.set(name, Buffer.from(contents));
-        uploadAsset(github.feed, nextFeedAssetId++, name);
-      }
-    },
+    artifacts, desktopDir, env, registry, github, version, tag, devIndex,
     publish: () => publishTauriDesktop(artifacts, { env, desktopDir, githubApi }),
   };
 }
 
 for (const stable of [false, true]) {
-  test(`publishes and verifies a ${stable ? "stable release" : "main prerelease"} and safely reruns`, async (t) => {
-    const { artifacts, registry, github, publish, version, tag } = await setup(t, { stable });
-    const release = await publish();
-    assert.equal(release.tag_name, tag);
-    assert.equal(release.draft, false);
-    const created = stable ? github.creation : github.feedCreation;
-    assert.equal(created.target_commitish, commit);
-    assert.equal(created.draft, true);
-    assert.equal(created.prerelease, !stable);
-    assert.equal(created.make_latest, "false");
-    assert.match(release.body, /xattr -dr com\.apple\.quarantine/);
-    const prefix = stable ? "" : firstPrefix;
-    const download = `https://github.com/Erhao/AgentBridgeLens/releases/download/${tag}/${prefix}`;
-    for (const name of ["desktop.msi", "desktop-setup.exe", "desktop.dmg", "desktop.deb", "desktop.AppImage", "SHA256SUMS", "BUILD-MANIFEST.json"]) {
-      assert.ok(release.body.includes(`(${download}${name})`), name);
-    }
-    assert.equal(github.feed.name, "Desktop app · Preview");
-    assert.equal(github.feed.prerelease, true);
-    assert.equal(github.feed.make_latest, "false");
+  test(`verifies the Gitea archive and ${stable ? "publishes one formal release" : "announces dev only on Gitea"} on retries`, async (t) => {
+    const { artifacts, env, registry, github, publish, version, tag, devIndex } = await setup(t, { stable });
+    const buildVersion = stable ? appVersion : buildPreviewVersion;
     if (!stable) {
-      assert.equal(github.release, undefined);
-      assert.equal(github.ref, null);
-      assert.match(github.feed.body, /first stable desktop release is pending/);
-      assert.equal(github.feedUploads.has("stable.json"), false);
-    } else assert.ok(github.feed.body.includes(`/releases/tag/${tag}`));
-    for (const name of stable ? ["dev.json", "stable.json"] : ["dev.json"]) {
-      const feed = JSON.parse(github.feedUploads.get(name));
-      assert.equal(feed.version, stable ? appVersion : buildPreviewVersion);
-      assert.equal(feed.gitea_run, "289");
-      assert.equal(feed.pub_date, new Date(publishedAt).toISOString());
-      assert.deepEqual(feed.platforms, Object.fromEntries(Object.entries({ ...signedTargets, "windows-x86_64-msi": "desktop.msi" })
-        .map(([target, name]) => [target, { url: download + name, signature: signatureContent(name) }])));
+      delete env.GH_TOKEN;
+      env.GH_RELEASE_REPOSITORY = "invalid-and-unused";
     }
-
-    const manifest = await readFile(join(artifacts, "BUILD-MANIFEST.json"));
-    assert.deepEqual(JSON.parse(manifest), {
-      package: "agentbridgelens-tauri",
-      version,
-      appVersion,
-      buildVersion: stable ? appVersion : buildPreviewVersion,
+    const release = await publish();
+    const download = stable ? `https://github.com/Erhao/AgentBridgeLens/releases/download/${tag}/`
+      : `https://gitea.example.test/api/packages/xinyu/generic/agentbridgelens-tauri/${version}/`;
+    if (stable) {
+      assert.equal(release.tag_name, tag);
+      assert.equal(release.draft, false);
+      assert.equal(release.prerelease, false);
+      assert.equal(release.make_latest, "false");
+      assert.equal(github.creation.target_commitish, commit);
+      assert.equal(github.creation.draft, true);
+      assert.match(release.body, /xattr -dr com\.apple\.quarantine/);
+      for (const name of ["desktop.msi", "desktop-setup.exe", "desktop.dmg", "desktop.deb", "desktop.AppImage", "SHA256SUMS", "BUILD-MANIFEST.json"]) {
+        assert.ok(release.body.includes(`(${download}${name})`), name);
+      }
+      assert.equal(devIndex.size, 0);
+      assert.deepEqual(github.uploads, registry.files);
+    } else {
+      assert.equal(release, undefined);
+      assert.deepEqual(devIndex.get(buildVersion), registry.files.get("updater.json"));
+      assert.deepEqual(github.requests, []);
+    }
+    const feed = JSON.parse(registry.files.get("updater.json"));
+    assert.equal(feed.version, buildVersion);
+    assert.deepEqual(feed.platforms, Object.fromEntries(Object.entries({ ...signedTargets, "windows-x86_64-msi": "desktop.msi" })
+      .map(([target, name]) => [target, { url: download + name, signature: signatureContent(name) }])));
+    const manifest = JSON.parse(await readFile(join(artifacts, "BUILD-MANIFEST.json")));
+    assert.deepEqual(manifest, {
+      package: "agentbridgelens-tauri", version, appVersion, buildVersion,
       source: { repository: repo, commit },
-      files: files.slice().sort().map((name) => {
+      files: [...files.slice().sort(), "updater.json"].map((name) => {
         const data = registry.files.get(name);
         return { name, bytes: data.length, sha256: digest(data) };
       }),
     });
-    const expectedSums = [...files, "BUILD-MANIFEST.json"].slice().sort()
-      .map((name) => `${digest(registry.files.get(name))}  ${name}`);
-    assert.deepEqual(registry.files.get("SHA256SUMS").toString().trimEnd().split("\n").sort(), expectedSums.sort());
-    for (const [name, data] of registry.files) {
-      assert.deepEqual((stable ? github.uploads : github.feedUploads).get(prefix + name), data);
-    }
-    const edits = github.feedEdits.length;
-
-    const feedWrites = github.feedWrites.length;
+    const expectedSums = [...files, "updater.json", "BUILD-MANIFEST.json"].map((name) => `${digest(registry.files.get(name))}  ${name}`).sort();
+    assert.deepEqual(registry.files.get("SHA256SUMS").toString().trimEnd().split("\n").sort(), expectedSums);
     await publish();
-    assert.equal(github.feedWrites.length, feedWrites);
     assert.equal(registry.links, 1);
-    assert.equal(github.edits.length, stable ? 1 : 0);
-    assert.equal(github.feedEdits.length, edits);
     assert.equal(registry.downloads.length, 2 * payloadCount);
-    if (stable) assert.equal(github.downloads.length, 2 * payloadCount);
+    if (stable) {
+      assert.equal(github.edits.length, 1);
+      assert.equal(github.downloads.length, 2 * payloadCount);
+    } else assert.deepEqual(github.requests, []);
   });
 }
 
@@ -343,8 +283,7 @@ test("validates repository, tokens, URL, commit and source version before publis
     GITEA_SERVER_URL: "http://user:secret@example.com/",
     GITEA_REPOSITORY: "../repo",
     GITEA_PACKAGES_TOKEN: "",
-    GH_TOKEN: " ",
-    GH_RELEASE_REPOSITORY: "bad",
+    TAURI_GITEA_PUBLIC_URL: "http://insecure.test",
     GITEA_SHA: commit.slice(0, 12),
     TAURI_BUILD_VERSION: "1.2.3-dev.01",
   })) {
@@ -358,6 +297,16 @@ test("validates repository, tokens, URL, commit and source version before publis
   await assert.rejects(releaseVersion({ ref: "refs/heads/feature", sha: commit, desktopDir }), /refs\/heads\/main/);
   await writeFile(join(desktopDir, "tauri.conf.json"), '{"version":"1.2.4"}');
   await assert.rejects(publish, /matching X\.Y\.Z versions/);
+  assert.deepEqual(registry.requests, []);
+});
+
+test("stable delivery validates GitHub configuration before contacting Gitea", async (t) => {
+  const { env, publish, registry } = await setup(t, { stable: true });
+  env.GH_TOKEN = "";
+  await assert.rejects(publish, /GH_TOKEN/);
+  env.GH_TOKEN = "test";
+  env.GH_RELEASE_REPOSITORY = "bad";
+  await assert.rejects(publish, /GH_RELEASE_REPOSITORY/);
   assert.deepEqual(registry.requests, []);
 });
 
@@ -400,103 +349,6 @@ test("retains an unpublished draft on a bad download and resumes missing uploads
   assert.equal(github.edits.length, 1);
 });
 
-test("only writes the selected feeds, stages replacements, and keeps stable.json on main", async (t) => {
-  for (const stable of [false, true]) {
-    await t.test(stable ? "tag replaces both" : "main replaces dev", async (t) => {
-      const { github, publish, seedFeed } = await setup(t, { stable });
-      seedFeed({ "dev.json": oldDev, "stable.json": oldStable });
-      await publish();
-      const channels = stable ? ["stable.json", "dev.json"] : ["dev.json"];
-      assert.deepEqual(github.feedWrites.filter((op) => !op.startsWith("upload preview-")), channels.flatMap((name) => [
-        `upload ${name}.pending`, `rename ${name} ${name}.previous`, `rename ${name}.pending ${name}`, `delete ${name}.previous`,
-      ]));
-      assert.equal(github.feedEdits.at(-1).make_latest, "false");
-      assert.equal(JSON.parse(github.feedUploads.get("dev.json")).version, stable ? appVersion : buildPreviewVersion);
-      if (stable) assert.deepEqual(github.feedUploads.get("stable.json"), github.feedUploads.get("dev.json"));
-      else assert.equal(github.feedUploads.get("stable.json").toString(), oldStable);
-    });
-  }
-});
-
-test("keeps the live feed when a staged replacement fails verification", async (t) => {
-  const { github, publish, seedFeed } = await setup(t);
-  seedFeed({ "dev.json": oldDev });
-  github.corrupt = "dev.json.pending";
-  await assert.rejects(publish, /GitHub download checksum mismatch: dev.json.pending/);
-  assert.equal(github.feedUploads.get("dev.json").toString(), oldDev);
-  github.corrupt = null;
-  github.failSwap = true;
-  await assert.rejects(publish, /HTTP 503/);
-  assert.equal(github.feedUploads.get("dev.json").toString(), oldDev);
-  github.failSwap = false;
-  await publish();
-  assert.equal(JSON.parse(github.feedUploads.get("dev.json")).version, buildPreviewVersion);
-  assert.equal(github.feedUploads.has("dev.json.pending"), false);
-});
-
-test("migrates the existing feed in place and keeps two verified previews across failures and stale retries", async (t) => {
-  const { env, github, registry, publish, seedFeed } = await setup(t);
-  seedFeed({ "dev.json": oldDev, "stable.json": oldStable, "operator.txt": "keep" });
-  const build = (sha, run) => Object.assign(env, { GITEA_SHA: sha,
-    GITEA_RUN_NUMBER: String(run), TAURI_BUILD_VERSION: `${appVersion}-dev.${run}` });
-  await publish();
-  const second = "preview-290-bbbbbbbbbbbb-";
-  const third = "preview-291-cccccccccccc-";
-  const firstBody = github.feed.body;
-  const firstFeed = github.feedUploads.get("dev.json");
-  build("b".repeat(40), 290);
-  github.corrupt = second + "desktop.dmg";
-  await assert.rejects(publish, /download checksum mismatch/);
-  assert.equal(github.feed.body, firstBody);
-  assert.deepEqual(github.feedUploads.get("dev.json"), firstFeed);
-  github.corrupt = null;
-  await publish();
-  build("c".repeat(40), 291);
-  await publish();
-  assert.equal(github.creation, undefined);
-  assert.equal(github.feedCreation, undefined);
-  assert.equal(registry.batches.size, 3);
-  assert.ok(registry.batches.get(previewVersion).has("SHA256SUMS"));
-  for (const file of [...files, "BUILD-MANIFEST.json", "SHA256SUMS"]) {
-    assert.equal(github.feedUploads.has(firstPrefix + file), false);
-    assert.equal(github.feedUploads.has(second + file), true);
-    assert.equal(github.feedUploads.has(third + file), true);
-  }
-  assert.equal(github.feedUploads.get("operator.txt").toString(), "keep");
-  assert.equal(github.feedUploads.get("stable.json").toString(), oldStable);
-  const currentBody = github.feed.body;
-  assert.ok(currentBody.includes(third + "desktop.dmg"));
-  const currentFeed = github.feedUploads.get("dev.json");
-  const writes = github.feedWrites.length;
-  build(commit, 289);
-  await publish();
-  assert.equal(github.feed.body, currentBody);
-  assert.deepEqual(github.feedUploads.get("dev.json"), currentFeed);
-  assert.equal(github.feedWrites.length, writes);
-});
-
-test("stable and dev alternate on the same app version without an old tag retry moving dev backward", async (t) => {
-  const { env, github, publish } = await setup(t);
-  await publish();
-  const stable = { GITEA_REF: `refs/tags/tauri-v${appVersion}`, TAURI_BUILD_VERSION: appVersion, GITEA_RUN_NUMBER: "290", GITEA_SHA: commit };
-  Object.assign(env, stable);
-  await publish();
-  assert.deepEqual(github.feedUploads.get("dev.json"), github.feedUploads.get("stable.json"));
-  assert.ok(github.feed.body.includes(firstPrefix + "desktop.dmg"));
-  assert.ok(github.feed.body.includes("/releases/tag/tauri-v1.2.3"));
-  Object.assign(env, { GITEA_REF: "refs/heads/main", GITEA_SHA: "d".repeat(40),
-    GITEA_RUN_NUMBER: "291", TAURI_BUILD_VERSION: `${appVersion}-dev.291` });
-  await publish();
-  const dev = github.feedUploads.get("dev.json");
-  assert.equal(JSON.parse(dev).version, `${appVersion}-dev.291`);
-  const page = github.feed.body;
-  Object.assign(env, stable, { GITEA_RUN_NUMBER: "292" });
-  await publish();
-  assert.deepEqual(github.feedUploads.get("dev.json"), dev);
-  assert.equal(JSON.parse(github.feedUploads.get("stable.json")).version, appVersion);
-  assert.equal(github.feed.body, page);
-});
-
 test("rejects missing, blank, unmatched or ambiguous updater artifacts before publishing", async (t) => {
   const { artifacts, publish, registry, github } = await setup(t);
   const mac = join(artifacts, signedTargets["darwin-aarch64"]);
@@ -531,12 +383,12 @@ test("computes the application version from a numeric Gitea run and validates st
 });
 
 test("publishes the NSIS fallback when the optional MSI signature is absent", async (t) => {
-  const { artifacts, github, publish } = await setup(t);
+  const { artifacts, github, registry, publish } = await setup(t);
   await rm(join(artifacts, "desktop.msi.sig"));
   github.expectedPayloadCount = payloadCount - 1;
   await publish();
-  const { platforms } = JSON.parse(github.feedUploads.get("dev.json"));
+  const { platforms } = JSON.parse(registry.files.get("updater.json"));
   assert.deepEqual(Object.keys(platforms).sort(), Object.keys(signedTargets).sort());
-  assert.equal(github.feedUploads.has(firstPrefix + "desktop.msi"), true);
-  assert.equal(github.feedUploads.has(firstPrefix + "desktop.msi.sig"), false);
+  assert.equal(registry.files.has("desktop.msi"), true);
+  assert.equal(registry.files.has("desktop.msi.sig"), false);
 });

@@ -1,27 +1,27 @@
 # AgentBridgeLens 发布与下载
 
-用户从 [README 下载入口](../README.md#downloads) 按用途选择。GitHub 仓库只有一个 `/releases/latest` 地址，已安装的 Chrome 更新工具使用它查找扩展，因此 Latest 始终属于正式扩展。[GitHub 的 Release 链接说明](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
+GitHub Releases 只展示正式版本。用户从 [README 下载入口](../README.md#downloads) 按用途选择。GitHub 仓库只有一个 `/releases/latest` 地址，已安装的 Chrome 更新工具使用它查找扩展，因此 Latest 始终属于正式扩展。[GitHub 的 Release 链接说明](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
 
 | 交付内容 | 触发条件 | Gitea Generic 包 | GitHub 和 npm |
 | --- | --- | --- | --- |
 | Chrome 扩展 | `main` 上影响扩展或更新工具的发布型提交 | `agentbridgelens-extension`，按扩展版本归档 | `extension-vX.Y.Z`，唯一使用 Latest |
-| 桌面控制面板（Tauri） | 桌面应用相关的 `main` 构建 / `tauri-vX.Y.Z` | `agentbridgelens-tauri`，预览按提交、正式版按版本归档 | 一个固定[桌面预览页](https://github.com/Erhao/AgentBridgeLens/releases/tag/tauri-update-feed)；每个正式标签有独立 Release |
+| 桌面控制面板（Tauri） | 桌面应用相关的 `main` 构建 / `tauri-vX.Y.Z` | `agentbridgelens-tauri`，预览按提交、正式版按版本归档 | 只有正式标签有独立 Release；开发构建和 Dev 更新索引留在 Gitea |
 | Node.js MCP Bridge | `bridge-vX.Y.Z` | `agentbridgelens-npm` | 同名正式 Release；GitHub 用 OIDC 把相同的 TGZ 发布到 npm |
-| 原生执行端与独立 Node.js Bridge | 原生相关的 `main` 构建 / `desktop-vX.Y.Z` | `agentbridgelens`，预览按提交、正式版按 Bridge 版本归档 | 日常构建留在 Gitea；正式标签自动交付，按需可手动交付指定归档 |
+| 原生执行端与独立 Node.js Bridge | 原生相关的 `main` 构建 / `desktop-vX.Y.Z` | `agentbridgelens`，预览按提交、正式版按 Bridge 版本归档 | 正式标签自动交付；手动补发只接收同一正式标签的归档 |
 
-Windows、macOS 和 Linux 是同一桌面版本的附件。历史 `tauri-build-*`、`desktop-build-*` 和旧 macOS 的 `macos-update-feed` 有独立下载地址，应保留给已安装客户端和已有链接。禁止通过移动正式标签或覆盖同名制品修复失败的发布。
+Windows、macOS 和 Linux 是同一桌面版本的附件。日常构建与更新索引均不单独创建 GitHub Release。旧桌面预览的升级方式见[迁移说明](TAURI-DESKTOP.md#安装)。禁止通过移动正式标签或覆盖同名制品修复失败的发布。
 
 预览和稳定版分开提供入口的做法可参见 [VS Code 的安装与 Insiders 通道](https://code.visualstudio.com/docs/getstarted/overview)。Gitea 按包名和版本留存文件，GitHub 的版本页在草稿内收齐附件后公开。[Gitea Generic Registry](https://docs.gitea.com/usage/packages/generic/) · [GitHub 发布草稿](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
 
 ### 如何验收一次交付
 
 - 扩展按 `extension-vX.Y.Z` 核对 ZIP 内的 manifest 版本、Generic 包、GitHub 附件及 Latest。仅文档或其他组件有改动时，发布作业应报告没有需要发布的扩展提交。
-- Tauri 按完整提交号核对 Gitea 构建清单。再从固定桌面页点开对应平台下载，核对 `dev.json` 或 `stable.json` 中的版本、下载 URL、签名以及 Windows VM 清理任务。首个正式版发布前只有 Dev 清单。
+- Tauri 的 main 构建验收 Gitea 按提交归档的安装包、Dev 索引和 Windows VM 清理。正式标签额外核对 GitHub 上的同一批制品、`updater.json` 和签名。
 - Node.js Bridge 分别核对 GitHub 的 TGZ、GitHub OIDC 作业和 npm registry 中同版本的完整性摘要。原生执行端的普通 main 构建则以 Gitea 归档及回下载校验成功为完成条件。
 
 ## 默认交付约定
 
-按用户要求，本项目通过 Gitea Actions 构建和校验，完成后直接上传 GitHub Releases 发版和交付插件安装包；GitHub 不构建或重新打包；Bridge npm 的最终发布由 GitHub OIDC 工作流完成。只有用户专门要求本地构建安装包时，才在本地运行 `pnpm zip` 或插件打包脚本；不要默认生成本地 ZIP，也不要把本地打包当作发版完成。类型检查和单元测试可在本地执行；浏览器验证所需扩展产物优先下载对应提交的 Actions 构建制品。
+按用户要求，本项目通过 Gitea Actions 构建和校验，仅将正式发版的已验证制品直接上传 GitHub Releases；GitHub 不构建或重新打包；Bridge npm 的最终发布由 GitHub OIDC 工作流完成。只有用户专门要求本地构建安装包时，才在本地运行 `pnpm zip` 或插件打包脚本；不要默认生成本地 ZIP，也不要把本地打包当作发版完成。类型检查和单元测试可在本地执行；浏览器验证所需扩展产物优先下载对应提交的 Actions 构建制品。
 
 发版前同步远端并整合已有更新；推送后跟踪 Actions，确认版本、Release 与附件实际生成，再提供 GitHub 下载链接。扩展与 Bridge 分别发版，需要更新 AI 工具入口时同时发布相应 Bridge。协作入口见 [AGENTS.md](../AGENTS.md)。
 

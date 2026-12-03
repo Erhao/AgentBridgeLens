@@ -13,8 +13,8 @@ use super::utf16_length;
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UpdateChannel {
-    #[default]
     Dev,
+    #[default]
     Stable,
 }
 
@@ -138,7 +138,9 @@ mod tests {
     fn defaults_update_preferences_for_existing_configs() {
         let config: BridgeConfig = serde_json::from_str(r#"{"ws_port":19224}"#).unwrap();
         assert_eq!(config.ws_port, 19224);
-        assert_eq!(config.update_channel, UpdateChannel::Dev);
+        assert_eq!(config.update_channel, UpdateChannel::Stable);
+        let saved: BridgeConfig = serde_json::from_str(r#"{"update_channel":"dev"}"#).unwrap();
+        assert_eq!(saved.update_channel, UpdateChannel::Dev);
         assert!(config.auto_check_updates);
         assert_eq!(
             serde_json::to_value(UpdateChannel::Stable).unwrap(),

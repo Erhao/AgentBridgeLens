@@ -99,6 +99,34 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: https://gitea.com/actions/checkout@v4
+      - name: Fetch and verify the linuxdeploy tool used by Tauri CLI 2.13.0
+        shell: bash
+        run: |
+          tool=linuxdeploy-07333c6-x86_64
+          digest=36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62
+          cache="$RUNNER_TOOL_CACHE/agentbridgelens/tauri"
+          cached="$cache/$tool.AppImage"
+          # Tauri copies this file to its bundle and patches the copy.
+          dest="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/$tool/$tool.AppImage"
+          mkdir -p "$cache" "$(dirname "$dest")"
+          verify() { printf '%s  %s\n' "$digest" "$1" | sha256sum --check --status; }
+          if [[ ! -f "$cached" ]] || ! verify "$cached"; then
+            tmp=$(mktemp "$cache/.linuxdeploy.XXXXXX")
+            trap 'rm -f -- "$tmp"' EXIT
+            for url in \
+              'https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage' \
+              'https://api.github.com/repos/tauri-apps/binary-releases/releases/assets/576945544'; do
+              if curl --fail --silent --show-error --location --retry 2 --retry-all-errors \
+                  --connect-timeout 15 --max-time 240 --speed-time 30 --speed-limit 8192 \
+                  -H 'Accept: application/octet-stream' --output "$tmp" "$url" && verify "$tmp"; then
+                chmod 644 "$tmp"
+                mv -f -- "$tmp" "$cached"
+                break
+              fi
+            done
+          fi
+          install -m 755 -- "$cached" "$dest"
+          printf '%s  %s\n' "$digest" "$dest" | sha256sum --check
       - name: Install Ubuntu build dependencies
         shell: bash
         run: |

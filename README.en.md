@@ -26,7 +26,7 @@ Browser tools need the Chrome extension and one Bridge. Desktop MCP Bridge inclu
 | Use | Download or install |
 | --- | --- |
 | Chrome extension (stable) | [Download the extension ZIP](https://github.com/Erhao/AgentBridgeLens/releases/latest) and load its extracted folder in Chrome. For an existing installation, use the [extension updater](https://github.com/Erhao/AgentBridgeLens/releases/latest/download/agentbridgelens-updater.zip). |
-| Desktop MCP Bridge | Install from [official desktop releases](https://github.com/Erhao/AgentBridgeLens/releases?q=tauri-v). Development previews are available to signed-in Gitea users. See the [desktop installation guide](docs/TAURI-DESKTOP.md#安装). Choose EXE for Windows x64, DMG for Apple silicon, or DEB / AppImage for Ubuntu x64. |
+| Desktop MCP Bridge | Install from [official desktop releases](https://github.com/Erhao/AgentBridgeLens/releases?q=%22Desktop+MCP+Bridge%22). Development previews are available to signed-in Gitea users. See the [desktop installation guide](docs/TAURI-DESKTOP.md#安装). Choose EXE for Windows x64, DMG for Apple silicon, or DEB / AppImage for Ubuntu x64. |
 | Command line / MCP service (Node.js) | Run `npx -y agentbridgelens@latest`. See [npm](https://www.npmjs.com/package/agentbridgelens) for published versions. |
 | Standalone native executors | See the [native executor and standalone Bridge distributions](docs/releasing/DESKTOP.md) for platform and architecture choices. |
 

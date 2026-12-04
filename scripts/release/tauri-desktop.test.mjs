@@ -152,6 +152,7 @@ async function setup(t, { stable = false } = {}) {
       const body = JSON.parse(data);
       assert.equal(body.branch, "desktop-updates");
       assert.equal(body.sha, github.indexFile?.sha);
+      if (github.indexWriteFails) return reply(503);
       if (github.concurrentIndex) {
         github.indexFile = github.concurrentIndex;
         delete github.concurrentIndex;
@@ -293,6 +294,19 @@ test("advances older stable pointers and preserves a newer concurrent publicatio
   github.concurrentIndex = file("1.10.0");
   await publish();
   assert.deepEqual(github.indexFile, file("1.10.0"));
+});
+
+test("repairs the stable index after a failed write following publication", async (t) => {
+  const { github, publish } = await setup(t, { stable: true });
+  github.indexWriteFails = true;
+  await assert.rejects(publish, /stable\.json failed \(HTTP 503\)/);
+  assert.equal(github.release.draft, false);
+  assert.equal(github.indexFile, undefined);
+  const uploaded = github.release.assets.map(asset => asset.id);
+  github.indexWriteFails = false;
+  const release = await publish();
+  assert.deepEqual(release.assets.map(asset => asset.id), uploaded);
+  assert.deepEqual(JSON.parse(Buffer.from(github.indexFile.content, "base64")), { version: appVersion });
 });
 
 test("rejects missing, empty, unsafe or non-regular installers before contacting either service", async (t) => {

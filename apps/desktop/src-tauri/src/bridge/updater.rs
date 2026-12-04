@@ -13,7 +13,7 @@ const DEV_INDEX: &str = "agentbridgelens-tauri-dev";
 pub fn index_url(channel: UpdateChannel, page: usize) -> String {
     match channel {
         UpdateChannel::Stable => {
-            format!("https://api.github.com/repos/{REPOSITORY}/releases?per_page=100&page={page}")
+            format!("https://raw.githubusercontent.com/{REPOSITORY}/desktop-updates/stable.json")
         }
         UpdateChannel::Dev => {
             format!("{GITEA}/api/v1/packages/xinyu?type=generic&q={DEV_INDEX}&limit=50&page={page}")
@@ -26,10 +26,8 @@ pub fn latest_on_page(
     bytes: &[u8],
 ) -> Result<Option<Version>, serde_json::Error> {
     #[derive(serde::Deserialize)]
-    struct Release {
-        tag_name: String,
-        draft: bool,
-        prerelease: bool,
+    struct StableIndex {
+        version: String,
     }
     #[derive(serde::Deserialize)]
     struct Package {
@@ -37,12 +35,16 @@ pub fn latest_on_page(
         version: String,
     }
     Ok(match channel {
-        UpdateChannel::Stable => serde_json::from_slice::<Vec<Release>>(bytes)?
-            .into_iter()
-            .filter(|r| !r.draft && !r.prerelease)
-            .filter_map(|r| Version::parse(r.tag_name.strip_prefix("tauri-v")?).ok())
-            .filter(|v| v.pre.is_empty() && v.build.is_empty())
-            .max(),
+        UpdateChannel::Stable => {
+            let index: StableIndex = serde_json::from_slice(bytes)?;
+            let version = Version::parse(&index.version).map_err(serde::de::Error::custom)?;
+            if !version.pre.is_empty() || !version.build.is_empty() {
+                return Err(serde::de::Error::custom(
+                    "expected a stable desktop version",
+                ));
+            }
+            Some(version)
+        }
         UpdateChannel::Dev => serde_json::from_slice::<Vec<Package>>(bytes)?
             .into_iter()
             .filter(|p| p.name == DEV_INDEX)
@@ -99,17 +101,15 @@ mod tests {
     use semver::Version;
 
     #[test]
-    fn finds_only_published_tauri_versions_and_verified_gitea_dev_entries() {
-        use super::{expected_download, feed_url, latest_on_page};
-        let releases = br#"[
-          {"tag_name":"tauri-v1.2.0","draft":false,"prerelease":false},
-          {"tag_name":"tauri-v1.10.0","draft":false,"prerelease":false},
-          {"tag_name":"tauri-v3.0.0","draft":true,"prerelease":false},
-          {"tag_name":"tauri-v4.0.0","draft":false,"prerelease":true},
-          {"tag_name":"tauri-v5.0.0-rc.1","draft":false,"prerelease":false},
-          {"tag_name":"extension-v8.0.0","draft":false,"prerelease":false}
-        ]"#;
-        let stable = latest_on_page(Stable, releases).unwrap().unwrap();
+    fn reads_the_public_stable_index_and_verified_gitea_dev_entries() {
+        use super::{expected_download, feed_url, index_url, latest_on_page};
+        assert_eq!(
+            index_url(Stable, 1),
+            "https://raw.githubusercontent.com/Erhao/AgentBridgeLens/desktop-updates/stable.json"
+        );
+        let stable = latest_on_page(Stable, br#"{"version":"1.10.0"}"#)
+            .unwrap()
+            .unwrap();
         assert_eq!(stable.to_string(), "1.10.0");
         assert!(feed_url(Stable, &stable).ends_with("/tauri-v1.10.0/updater.json"));
         let packages = br#"[
@@ -121,7 +121,8 @@ mod tests {
             latest_on_page(Dev, packages).unwrap().unwrap().to_string(),
             "1.2.0-dev.100"
         );
-        assert_eq!(latest_on_page(Stable, b"[]").unwrap(), None);
+        assert!(latest_on_page(Stable, br#"{"version":"1.10.1-dev.2"}"#).is_err());
+        assert!(latest_on_page(Stable, br#"{"version":"1.10.1+build"}"#).is_err());
         assert!(latest_on_page(Stable, b"{}").is_err());
         assert!(!expected_download(
             Dev,

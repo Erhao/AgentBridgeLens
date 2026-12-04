@@ -138,7 +138,28 @@ async function setup(t, { stable = false } = {}) {
     github.requests.push(`${req.method} ${pathname}`);
     const route = pathname.slice(githubPath.length);
     assert.ok(pathname.startsWith(githubPath));
-    if (route === `/git/ref/tags/${tag}`) {
+    if (route === "/git/ref/heads/desktop-updates") {
+      assert.equal(github.release.draft, false);
+      reply(github.indexBranch ? 200 : 404, github.indexBranch);
+    } else if (route === "/git/refs" && JSON.parse(data).ref === "refs/heads/desktop-updates") {
+      assert.equal(JSON.parse(data).sha, env.GITEA_SHA);
+      github.indexBranch = { object: { type: "commit", sha: env.GITEA_SHA } };
+      reply(201, github.indexBranch);
+    } else if (route === "/contents/stable.json" && req.method === "GET") {
+      assert.equal(searchParams.get("ref"), "desktop-updates");
+      reply(github.indexFile ? 200 : 404, github.indexFile);
+    } else if (route === "/contents/stable.json" && req.method === "PUT") {
+      const body = JSON.parse(data);
+      assert.equal(body.branch, "desktop-updates");
+      assert.equal(body.sha, github.indexFile?.sha);
+      if (github.concurrentIndex) {
+        github.indexFile = github.concurrentIndex;
+        delete github.concurrentIndex;
+        return reply(409);
+      }
+      github.indexFile = { content: body.content, sha: digest(data).slice(0, 40) };
+      reply(201, { content: github.indexFile });
+    } else if (route === `/git/ref/tags/${tag}`) {
       reply(github.ref ? 200 : 404, github.ref);
     } else if (route === "/git/refs" && req.method === "POST") {
       assert.deepEqual(JSON.parse(data), { ref: `refs/tags/${tag}`, sha: env.GITEA_SHA });
@@ -225,6 +246,7 @@ for (const stable of [false, true]) {
       assert.equal(release.make_latest, "false");
       assert.equal(github.creation.target_commitish, commit);
       assert.equal(github.creation.draft, true);
+      assert.deepEqual(JSON.parse(Buffer.from(github.indexFile.content, "base64")), { version: buildVersion });
       assert.match(release.body, /xattr -dr com\.apple\.quarantine/);
       for (const name of ["desktop.msi", "desktop-setup.exe", "desktop.dmg", "desktop.deb", "desktop.AppImage", "SHA256SUMS", "BUILD-MANIFEST.json"]) {
         assert.ok(release.body.includes(`(${download}${name})`), name);
@@ -260,6 +282,18 @@ for (const stable of [false, true]) {
     } else assert.deepEqual(github.requests, []);
   });
 }
+
+test("advances older stable pointers and preserves a newer concurrent publication on retry", async (t) => {
+  const { github, publish } = await setup(t, { stable: true });
+  const file = (version) => ({ sha: digest(version).slice(0, 40), content: Buffer.from(JSON.stringify({ version })).toString("base64") });
+  github.indexFile = file("1.2.2");
+  await publish();
+  assert.deepEqual(JSON.parse(Buffer.from(github.indexFile.content, "base64")), { version: appVersion });
+  github.indexFile = file("1.2.2");
+  github.concurrentIndex = file("1.10.0");
+  await publish();
+  assert.deepEqual(github.indexFile, file("1.10.0"));
+});
 
 test("rejects missing, empty, unsafe or non-regular installers before contacting either service", async (t) => {
   const { artifacts, publish, registry, github } = await setup(t);

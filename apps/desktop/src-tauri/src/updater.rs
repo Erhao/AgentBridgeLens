@@ -121,11 +121,12 @@ async fn find_update(
             .await?
             .error_for_status()?;
         // Use the service's pagination signal, but construct each URL locally.
-        let more = response
-            .headers()
-            .get(reqwest::header::LINK)
-            .and_then(|h| h.to_str().ok())
-            .is_some_and(|links| links.contains("rel=\"next\""));
+        let more = channel == UpdateChannel::Dev
+            && response
+                .headers()
+                .get(reqwest::header::LINK)
+                .and_then(|h| h.to_str().ok())
+                .is_some_and(|links| links.contains("rel=\"next\""));
         latest = latest.max(latest_on_page(channel, &response.bytes().await?)?);
         if !more {
             break;

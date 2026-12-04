@@ -27,7 +27,7 @@ cargo tauri dev
 
 在控制面板的 **Settings → Updates** 选择更新通道，再点 **Save & Apply**。首次安装或旧设置未指定通道时使用 **Stable**，显式保存的通道会保留。可在启动时自动检查，也可点 **Check Now** 或托盘的 **Check for Updates**。
 
-- **Stable (releases)** 在 GitHub 已公开的正式版中按版本号选择最新的 `tauri-vX.Y.Z`，读取该版本自带的 `updater.json`。首次正式发布前会显示等待提示。Chrome 扩展继续独占仓库的 Latest。
+- **Stable (releases)** 从[公开版本文件](https://raw.githubusercontent.com/Erhao/AgentBridgeLens/desktop-updates/stable.json)读取最新桌面正式版，再使用对应 GitHub Release 的签名更新包。0.6.0 使用旧的 GitHub API 检查方式；遇到 403 限流时，可从桌面正式版页面手动安装 0.6.1 或更高版本。Chrome 扩展继续独占仓库的 Latest。
 - **Dev (main builds)** 从 Gitea 获取已校验的 `X.Y.Z-dev.<运行编号>`。手动安装使用已登录的 Gitea 软件包页面。使用应用内 Dev 更新时，需要能访问项目的 Gitea，并在启动应用的环境中设置个人的只读软件包令牌 `ABL_GITEA_PACKAGES_TOKEN`（`read:package`）。Stable 通道无需令牌。
 
 有新版时，控制面板会显示版本、通道和 **Update & Restart**。应用会验证签名及其对应版本，在重启前停止 Bridge。Linux 自动更新使用 AppImage，使用 DEB 的用户从对应通道下载新 DEB 手动安装。
@@ -51,7 +51,7 @@ xattr -dr com.apple.quarantine "/Applications/AgentBridgeLens.app"
 3. Windows 构建结束后，清理任务释放 VM。其他 Tauri 构建仍需使用时，VM 继续运行，单次运行的计划任务会在空闲后重新启动。若 TypeNoMor 任务还在排队或运行，现有队列服务会在空闲后关机。已有的人工开机保留状态会继续生效。
 4. 安装包、macOS 更新归档、各平台签名、`updater.json`、`BUILD-MANIFEST.json` 和 `SHA256SUMS` 进入 Gitea Generic 包 `agentbridgelens-tauri`，逐个回下载验证。更新清单指向本通道的固定版本文件。
 5. `main` 核验完成后，把清单按应用版本写入 Gitea 的轻量索引包 `agentbridgelens-tauri-dev`。Dev 客户端按数值选择最新版本，即便较早的构建稍晚完成，也能拿到正确版本。
-6. 正式标签把同一批已验证的文件上传 GitHub 草稿，回下载核验全部附件后才公开。每个正式桌面版本只有一页，更新清单是该页的一个附件。
+6. 正式标签把同一批已验证的文件上传 GitHub 草稿，回下载核验全部附件后才公开。每个正式桌面版本只有一页，更新清单是该页的一个附件。 公开成功后，发布器才在 GitHub 的 `desktop-updates` 分支推进 `stable.json`，补发旧版本会保留更高版本。
 
 ### 发布版本
 

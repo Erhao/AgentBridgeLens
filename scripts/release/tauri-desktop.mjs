@@ -140,6 +140,36 @@ function desktopNotes({ repository, githubTag, releaseName, commit, payloads }) 
   ].join("\n\n");
 }
 
+async function publishStableIndex({ base, request, commit, buildVersion }) {
+  const branch = "desktop-updates";
+  const refUrl = `${base}/git/ref/heads/${branch}`;
+  if (!await request(refUrl, { allow: [404] })) {
+    await request(`${base}/git/refs`, {
+      method: "POST", body: { ref: `refs/heads/${branch}`, sha: commit }, allow: [422],
+    }) ?? await request(refUrl);
+  }
+
+  const file = `${base}/contents/stable.json`;
+  const content = Buffer.from(JSON.stringify({ version: buildVersion }) + "\n").toString("base64");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await request(`${file}?ref=${branch}`, { allow: [404] });
+    if (current) {
+      const { version } = JSON.parse(Buffer.from(current.content, "base64").toString("utf8"));
+      if (typeof version !== "string" || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
+        throw new Error("Invalid version in the published desktop stable index.");
+      }
+      if (version.localeCompare(buildVersion, "en", { numeric: true }) >= 0) return;
+    }
+    // Match the previous blob so a concurrent release cannot overwrite a newer version.
+    const written = await request(file, {
+      method: "PUT", allow: [409, 422],
+      body: { branch, message: `Publish Desktop MCP Bridge ${buildVersion}`, content, ...(current && { sha: current.sha }) },
+    });
+    if (written) return;
+  }
+  throw new Error("Could not advance the desktop stable index. Retry the publish job.");
+}
+
 async function publishGitHub({ api, repository, token, commit, githubTag, buildVersion, payloads }) {
   const base = `${api}/repos/${repository}`;
   const headers = { Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" };
@@ -226,6 +256,7 @@ async function publishGitHub({ api, repository, token, commit, githubTag, buildV
   if (release.draft) release = await request(`${base}/releases/${release.id}`, {
     method: "PATCH", body: { draft: false, prerelease: false, make_latest: "false" },
   });
+  await publishStableIndex({ base, request, commit, buildVersion });
   return release;
 }
 

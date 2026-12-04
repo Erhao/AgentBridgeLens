@@ -122,12 +122,12 @@ async function collectArtifacts(directory, { repository, appVersion, buildVersio
   return payloads;
 }
 
-function desktopNotes({ repository, githubTag, buildVersion, commit, payloads }) {
+function desktopNotes({ repository, githubTag, releaseName, commit, payloads }) {
   const download = (name) => `https://github.com/${repository}/releases/download/${githubTag}/${name}`;
   const links = (suffix, label) => [...payloads.keys()].filter((name) => name.endsWith(suffix))
     .map((name) => `[${label}](${download(name)})`).join(" · ");
   return [
-    `**Desktop app ${buildVersion}** · [Source \`${commit.slice(0, 12)}\`](https://github.com/${repository}/commit/${commit})`,
+    `**${releaseName}** · [Source \`${commit.slice(0, 12)}\`](https://github.com/${repository}/commit/${commit})`,
     [
       "| System | Install |", "| --- | --- |",
       `| Windows x64 | ${links("-setup.exe", "Installer (.exe)")} · ${links(".msi", "MSI")} |`,
@@ -204,10 +204,11 @@ async function publishGitHub({ api, repository, token, commit, githubTag, buildV
     return asset;
   }
 
+  const releaseName = `Desktop MCP Bridge ${buildVersion}`;
   let release = await releaseForTag(githubTag) ?? await request(`${base}/releases`, {
     method: "POST", body: {
-      tag_name: githubTag, target_commitish: commit, name: `Desktop app ${buildVersion}`,
-      body: desktopNotes({ repository, githubTag, buildVersion, commit, payloads }),
+      tag_name: githubTag, target_commitish: commit, name: releaseName,
+      body: desktopNotes({ repository, githubTag, releaseName, commit, payloads }),
       draft: true, prerelease: false, make_latest: "false",
     },
   });

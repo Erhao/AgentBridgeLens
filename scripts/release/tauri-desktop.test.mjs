@@ -218,6 +218,8 @@ for (const stable of [false, true]) {
       : `https://gitea.example.test/api/packages/xinyu/generic/agentbridgelens-tauri/${version}/`;
     if (stable) {
       assert.equal(release.tag_name, tag);
+      assert.equal(release.name, `Desktop MCP Bridge ${buildVersion}`);
+      assert.ok(release.body.startsWith(`**${release.name}**`));
       assert.equal(release.draft, false);
       assert.equal(release.prerelease, false);
       assert.equal(release.make_latest, "false");
